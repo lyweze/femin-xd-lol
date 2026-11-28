@@ -1,0 +1,265 @@
+/* ==========================================================================
+   Специфичные поля формы загрузки локального трека (`TrackUploadModal`)
+   ========================================================================== */
+.trk-audio-drop {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 13px 15px;
+	border-radius: 14px;
+	border: 1px dashed rgba(230, 227, 221, 0.22);
+	background-color: rgba(255, 255, 255, 0.04);
+	cursor: pointer;
+	transition:
+		border-color 0.16s ease,
+		background-color 0.16s ease;
+
+	&:hover,
+	&.is-drag-over {
+		border-color: rgba(var(--accent-cover-rgb), 0.72);
+		background-color: rgba(var(--accent-cover-rgb), 0.12);
+	}
+
+	&.has-file {
+		border-style: solid;
+		border-color: rgba(var(--accent-cover-rgb), 0.45);
+		background-color: rgba(var(--accent-cover-rgb), 0.09);
+	}
+
+	> .trk-audio-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 10px;
+		background-color: rgba(255, 255, 255, 0.07);
+		color: var(--accent-cover);
+		flex-shrink: 0;
+	}
+
+	> .trk-audio-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+
+		> .trk-audio-name {
+			font-size: 13.5px;
+			font-weight: 500;
+			color: var(--text-primary);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		> .trk-audio-sub {
+			font-family: var(--font-mono);
+			font-size: 11px;
+			color: var(--text-secondary);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+	}
+}
+
+.trk-modal-hero {
+	display: flex;
+	align-items: flex-start;
+	gap: 18px;
+}
+
+.trk-modal-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	flex: 1 1 0%;
+	min-width: 0;
+}
+
+.trk-modal-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+
+	> span {
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		color: var(--text-secondary);
+		letter-spacing: 0.04em;
+	}
+}
+
+.trk-modal-input {
+	width: 100%;
+	box-sizing: border-box;
+	height: 36px;
+	padding: 0 12px;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 10px;
+	background-color: rgba(255, 255, 255, 0.05);
+	color: var(--text-primary);
+	font-family: var(--font-ui);
+	font-size: 13.5px;
+	outline: none;
+	transition:
+		border-color 0.16s ease,
+		background-color 0.16s ease;
+
+	&:focus {
+		border-color: rgba(var(--accent-cover-rgb), 0.72);
+		background-color: rgba(255, 255, 255, 0.08);
+	}
+}
+
+.trk-modal-toggles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 2px;
+}
+
+.trk-check-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border-radius: 999px;
+	background-color: rgba(255, 255, 255, 0.05);
+	font-size: 12px;
+	color: var(--text-secondary);
+	cursor: pointer;
+	-webkit-user-select: none;
+	user-select: none;
+
+	input {
+		accent-color: var(--accent-cover);
+	}
+}
+
+.trk-lyrics-block {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 14px;
+	background-color: rgba(255, 255, 255, 0.035);
+}
+
+.trk-lyrics-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.trk-lyrics-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--text-secondary);
+	font-family: var(--font-ui);
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
+
+	&.is-open,
+	&:hover {
+		color: var(--text-primary);
+	}
+}
+
+.trk-lyrics-badge {
+	padding: 2px 7px;
+	border-radius: 999px;
+	background-color: rgba(var(--accent-cover-rgb), 0.2);
+	color: var(--accent-cover);
+	font-family: var(--font-mono);
+	font-size: 10px;
+}
+
+.trk-lyrics-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.trk-lyrics-lang-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-secondary);
+}
+
+.trk-lang-pill {
+	height: 24px;
+	padding: 0 9px;
+	border: none;
+	border-radius: 999px;
+	background-color: rgba(255, 255, 255, 0.07);
+	color: var(--text-secondary);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	cursor: pointer;
+
+	&.is-active {
+		background-color: rgba(var(--accent-cover-rgb), 0.24);
+		color: var(--accent-cover);
+	}
+}
+
+.trk-lyrics-textarea {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 10px;
+	background-color: rgba(14, 14, 13, 0.6);
+	color: var(--text-primary);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 1.45;
+	resize: vertical;
+	outline: none;
+
+	&:focus {
+		border-color: rgba(var(--accent-cover-rgb), 0.65);
+	}
+}
+
+.trk-modal-text-btn {
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--accent-cover);
+	font-family: var(--font-ui);
+	font-size: 12px;
+	cursor: pointer;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+.trk-modal-error {
+	margin: 0;
+	font-size: 12px;
+	color: #f08a7e;
+}
+
+@media (max-width: 640px) {
+	.trk-modal-hero {
+		flex-direction: column;
+		align-items: center;
+	}
+
+	.trk-modal-fields {
+		width: 100%;
+	}
+}

@@ -1,0 +1,107 @@
+/* ==========================================================================
+   Специфичные поля модального окна профиля (`AccountEditModal`)
+   ========================================================================== */
+.acc-modal-preview {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 12px 14px;
+	border-radius: 16px;
+	background-color: rgba(255, 255, 255, 0.045);
+
+	> .acc-modal-avatar {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 48px;
+		height: 48px;
+		border-radius: 14px;
+		flex-shrink: 0;
+		background: linear-gradient(
+			145deg,
+			rgba(var(--accent-cover-rgb), 0.6),
+			rgba(230, 227, 221, 0.08)
+		);
+		font-family: var(--font-editorial);
+		font-size: 20px;
+		color: var(--text-primary);
+	}
+
+	> .acc-modal-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+
+		> .acc-modal-name-preview {
+			font-family: var(--font-editorial);
+			font-size: 17px;
+			color: var(--text-primary);
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		> .acc-modal-role {
+			font-family: var(--font-mono);
+			font-size: 10px;
+			letter-spacing: 0.05em;
+			color: var(--accent-cover);
+		}
+	}
+}
+
+.acc-modal-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+
+	> span {
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		color: var(--text-secondary);
+		letter-spacing: 0.04em;
+	}
+}
+
+.acc-modal-input {
+	width: 100%;
+	box-sizing: border-box;
+	height: 40px;
+	padding: 0 13px;
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: 12px;
+	background-color: rgba(255, 255, 255, 0.05);
+	color: var(--text-primary);
+	font-family: var(--font-ui);
+	font-size: 14px;
+	outline: none;
+	transition:
+		border-color 0.16s ease,
+		background-color 0.16s ease;
+
+	&:focus {
+		border-color: rgba(var(--accent-cover-rgb), 0.72);
+		background-color: rgba(255, 255, 255, 0.08);
+	}
+}
+
+.acc-modal-reset-row {
+	display: flex;
+	justify-content: flex-start;
+	margin-top: -6px;
+}
+
+.acc-modal-text-btn {
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--accent-cover);
+	font-family: var(--font-ui);
+	font-size: 12px;
+	cursor: pointer;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}

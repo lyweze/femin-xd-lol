@@ -5,6 +5,7 @@
 // ============================================================================
 import { useMemo } from "react";
 import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import { hasTrackLyrics } from "../../../utils/lrc.js";
 import TrackRow from "../track-row/TrackRow.jsx";
 
 /**
@@ -26,8 +27,10 @@ function TrackList({
 	showCover,
 	ariaLabel,
 }) {
-	const { currentTrack, isPlaying, likedIds, durationOverrides } = usePlayerState();
-	const { playTrack, toggleLike } = usePlayerActions();
+	const { currentTrack, isPlaying, likedIds, durationOverrides, lyricsByTrack } =
+		usePlayerState();
+	const { playTrack, toggleLike, openTrackLyrics, openTrackMenu } =
+		usePlayerActions();
 
 	const likedSet = useMemo(() => new Set(likedIds), [likedIds]);
 	const activeQueue = queueTracks || tracks;
@@ -42,6 +45,7 @@ function TrackList({
 			{tracks.map((track, idx) => {
 				const isCurrent = currentTrack?.id === track.id;
 				const displayIndex = useTrackNumber ? track.track_no || idx + 1 : idx + 1;
+				const hasLyrics = hasTrackLyrics(track, lyricsByTrack);
 
 				return (
 					<TrackRow
@@ -54,8 +58,11 @@ function TrackList({
 						isCurrent={isCurrent}
 						isPlaying={isCurrent && isPlaying}
 						isLiked={likedSet.has(track.id)}
+						hasLyrics={hasLyrics}
 						onPlay={playTrack}
 						onToggleLike={toggleLike}
+						onOpenLyrics={openTrackLyrics}
+						onOpenMenu={openTrackMenu}
 					/>
 				);
 			})}

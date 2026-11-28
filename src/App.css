@@ -43,6 +43,57 @@ html.is-desktop {
 	--titlebar-height: 28px;
 }
 
+/* В нативном macOS-приложении окно использует NSGlassEffectView (Liquid Glass) + Apple spring-физику */
+html.is-macos-native {
+	background-color: transparent;
+	--surface-sidebar: rgba(24, 24, 22, 0.56);
+	--surface-main: rgba(20, 20, 19, 0.54);
+	--surface-player: rgba(28, 28, 26, 0.64);
+	--blur-player: blur(28px) saturate(1.42);
+}
+
+html.is-macos-native .sidebar,
+html.is-macos-native .main,
+html.is-macos-native .admin-sidebar,
+html.is-macos-native .admin-main {
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.08),
+		0 8px 24px rgba(0, 0, 0, 0.22);
+	transition:
+		width 0.38s cubic-bezier(0.22, 1.08, 0.36, 1),
+		padding 0.38s cubic-bezier(0.22, 1.08, 0.36, 1),
+		transform 0.38s cubic-bezier(0.22, 1.08, 0.36, 1),
+		background-color 0.25s ease;
+}
+
+html.is-macos-native .app > .main > .page-transition {
+	animation: pageEnterSpring 0.38s cubic-bezier(0.22, 1.08, 0.36, 1) both;
+}
+
+html.is-macos-native .floating-player {
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.14),
+		0 16px 40px rgba(0, 0, 0, 0.34);
+}
+
+html.is-macos-native.is-native-fullscreen > body {
+	--titlebar-height: 0px;
+}
+
+/* В Windows titleBarOverlay системные кнопки управления окном находятся справа */
+html.is-desktop.os-windows > body {
+	--titlebar-height: 30px;
+}
+
+@media (pointer: coarse) {
+	button,
+	[role="button"],
+	[role="slider"],
+	.track-row {
+		touch-action: manipulation;
+	}
+}
+
 body {
 	box-sizing: border-box;
 	margin: 0;
@@ -74,6 +125,21 @@ body {
 	right: 0;
 	height: var(--titlebar-height, 0px);
 	z-index: 100;
+	-webkit-app-region: drag;
+}
+
+/* На Windows titleBarOverlay выводит системные кнопки справа: не перекрываем их drag-зоной */
+html.is-desktop.os-windows .desktop-titlebar-drag {
+	right: 138px;
+}
+
+html.is-desktop button,
+html.is-desktop a,
+html.is-desktop input,
+html.is-desktop textarea,
+html.is-desktop select,
+html.is-desktop [role="slider"] {
+	-webkit-app-region: no-drag;
 }
 
 /* ==========================================================================
@@ -170,6 +236,23 @@ body {
 	to {
 		opacity: 1;
 		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes pageEnterSpring {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 12px, 0) scale(0.988);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html.is-macos-native .app > .main > .page-transition {
+		animation: none;
 	}
 }
 
@@ -546,5 +629,61 @@ a:focus-visible,
 
 	.Playlists {
 		gap: 14px;
+	}
+}
+
+/* ==========================================================================
+   7. Плашка уведомления очереди воспроизведения (.queue-toast)
+   ========================================================================== */
+.queue-toast {
+	position: fixed;
+	top: max(18px, calc(16px + var(--titlebar-height, 0px)), env(safe-area-inset-top, 0px));
+	left: 50%;
+	z-index: 70;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: min(360px, calc(100vw - 32px));
+	padding: 9px 15px;
+	border-radius: 999px;
+	background-color: rgba(24, 24, 22, 0.92);
+	backdrop-filter: blur(22px) saturate(150%);
+	-webkit-backdrop-filter: blur(22px) saturate(150%);
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+	color: var(--text-primary);
+	font-family: var(--font-ui);
+	font-size: 12.5px;
+	font-weight: 500;
+	pointer-events: none;
+	transform: translate3d(-50%, 0, 0);
+	animation: queueToastIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+	> svg {
+		flex-shrink: 0;
+		color: var(--accent-cover);
+	}
+
+	> span {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+
+@keyframes queueToastIn {
+	from {
+		opacity: 0;
+		transform: translate3d(-50%, -10px, 0) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(-50%, 0, 0) scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.queue-toast {
+		animation: none;
 	}
 }

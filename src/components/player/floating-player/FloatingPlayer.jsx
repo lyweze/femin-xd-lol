@@ -9,6 +9,7 @@ import {
 } from "../../../context/playerContexts.js";
 import { handleCoverError } from "../../../utils/cover.js";
 import { formatArtistNames } from "../../../utils/format.js";
+import { hasTrackLyrics } from "../../../utils/lrc.js";
 import ArtistLinks from "../../shared/artist-links/ArtistLinks.jsx";
 import {
 	ExpandIcon,
@@ -17,6 +18,7 @@ import {
 	NextIcon,
 	PauseIcon,
 	PlayIcon,
+	QueueIcon,
 } from "../../shared/icons/Icons.jsx";
 import VolumeControl from "../../shared/volume-control/VolumeControl.jsx";
 import PlayerControls from "../player-controls/PlayerControls.jsx";
@@ -38,10 +40,11 @@ function MobileMiniProgress() {
 	);
 }
 
-/** Мобильная раскладка мини-плеера: вся зона обложки открывает экран трека + Play/Pause и Next */
+/** Мобильная раскладка мини-плеера: зона обложки открывает экран трека + Lyrics (если есть), Play/Pause и Next */
 function MobileFloatingBar({
 	currentTrack,
 	isPlaying,
+	hasLyrics,
 	isFullscreenOpen,
 	onOpenFullscreen,
 	onTogglePlay,
@@ -78,6 +81,17 @@ function MobileFloatingBar({
 				</button>
 
 				<div className="player-mobile-actions">
+					{hasLyrics && (
+						<button
+							type="button"
+							className="player-mobile-lyrics-btn"
+							onClick={() => onOpenFullscreen(true)}
+							aria-label="Open lyrics"
+						>
+							<LyricsIcon />
+						</button>
+					)}
+
 					<button
 						type="button"
 						className="player-mobile-play-btn"
@@ -109,6 +123,7 @@ function DesktopFloatingBar({
 	isLiked,
 	hasLyrics,
 	isFullscreenOpen,
+	isQueueActive,
 	volume,
 	isMuted,
 	onOpenFullscreen,
@@ -191,6 +206,16 @@ function DesktopFloatingBar({
 						<LyricsIcon />
 					</button>
 
+					<button
+						type="button"
+						className={`player-icon-btn ${isQueueActive ? "is-active" : ""}`}
+						onClick={() => onOpenFullscreen("queue")}
+						title="Playing Next (Q)"
+						aria-label="Open playing next queue"
+					>
+						<QueueIcon />
+					</button>
+
 					<VolumeControl
 						volume={volume}
 						isMuted={isMuted}
@@ -210,7 +235,9 @@ function FloatingPlayer({ isMobile = false }) {
 		currentTrack,
 		isPlaying,
 		likedIds,
+		lyricsByTrack,
 		isFullscreenOpen,
+		fullscreenPane,
 		volume,
 		isMuted,
 	} = usePlayerState();
@@ -226,13 +253,14 @@ function FloatingPlayer({ isMobile = false }) {
 	if (!currentTrack) return null;
 
 	const isLiked = likedIds.includes(currentTrack.id);
-	const hasLyrics = (currentTrack.lyrics_languages?.length ?? 0) > 0;
+	const hasLyrics = hasTrackLyrics(currentTrack, lyricsByTrack);
 
 	if (isMobile) {
 		return (
 			<MobileFloatingBar
 				currentTrack={currentTrack}
 				isPlaying={isPlaying}
+				hasLyrics={hasLyrics}
 				isFullscreenOpen={isFullscreenOpen}
 				onOpenFullscreen={openFullscreen}
 				onTogglePlay={togglePlay}
@@ -247,6 +275,7 @@ function FloatingPlayer({ isMobile = false }) {
 			isLiked={isLiked}
 			hasLyrics={hasLyrics}
 			isFullscreenOpen={isFullscreenOpen}
+			isQueueActive={isFullscreenOpen && fullscreenPane === "queue"}
 			volume={volume}
 			isMuted={isMuted}
 			onOpenFullscreen={openFullscreen}
