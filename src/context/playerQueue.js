@@ -38,6 +38,60 @@ export function shuffleList(list) {
 }
 
 /**
+ * Включает перемешивание без смены текущего трека: история и текущая позиция остаются
+ * на месте, вручную добавленные («Далее») идут первыми в своём порядке,
+ * а остальные предстоящие треки контекста перемешиваются один раз.
+ */
+export function shuffleUpcoming(queue, currentIndex) {
+	const base = Math.max(0, currentIndex + 1);
+	const upcoming = queue.slice(base);
+	const manual = upcoming.filter((entry) => entry.source === "manual");
+	const context = upcoming.filter((entry) => entry.source !== "manual");
+	return [...queue.slice(0, base), ...manual, ...shuffleList(context)];
+}
+
+/**
+ * Собирает перемешанную очередь, начиная с выбранного трека
+ * (клик по треку в списке при включённом Shuffle).
+ */
+export function startShuffledFrom(items, startIndex) {
+	const safeIdx = startIndex >= 0 && startIndex < items.length ? startIndex : 0;
+	const first = items[safeIdx];
+	if (!first) return [];
+	return [first, ...shuffleList(items.filter((_, idx) => idx !== safeIdx))];
+}
+
+/**
+ * Выключает перемешивание: восстанавливает исходный порядок контекста (`originalUids` —
+ * порядок слотов до включения Shuffle). Текущий трек остаётся текущим, после него идут
+ * ручные добавления, затем треки, стоявшие в исходном порядке после текущего.
+ * Если текущего трека не было в исходном порядке, очередь не меняется.
+ */
+export function restoreOriginalOrder(queue, currentIndex, originalUids) {
+	const current = queue[currentIndex];
+	if (!current || !Array.isArray(originalUids) || originalUids.length === 0) {
+		return { queue, currentIndex };
+	}
+
+	const byUid = new Map(queue.map((entry) => [entry.uid, entry]));
+	const originalEntries = originalUids.map((uid) => byUid.get(uid)).filter(Boolean);
+	const pos = originalEntries.findIndex((entry) => entry.uid === current.uid);
+	if (pos === -1) return { queue, currentIndex };
+
+	const known = new Set(originalUids);
+	const manual = queue
+		.slice(currentIndex + 1)
+		.filter((entry) => entry.source === "manual" && !known.has(entry.uid));
+	const history = originalEntries.slice(0, pos);
+	const rest = originalEntries.slice(pos + 1);
+
+	return {
+		queue: [...history, current, ...manual, ...rest],
+		currentIndex: history.length,
+	};
+}
+
+/**
  * Вставляет трек сразу после текущей композиции («Воспроизвести следующим»).
  * Если очередь пуста, запускает трек с индекса `0`.
  */
@@ -128,14 +182,12 @@ export function clearUpcomingEntries(queue, currentIndex) {
  * - `{ action: "restart" }` — повторить единственный трек с 00:00;
  * - `{ action: "select", index }` — переключиться на индекс `index`;
  * - `{ action: "stop" }` — дошли до конца очереди при выключенном `repeat`.
+ *
+ * Shuffle здесь не учитывается: при его включении очередь физически перемешивается
+ * (`shuffleUpcoming`), поэтому переход всегда линейный — это даёт рабочую историю
+ * «Назад», честный блок «Далее» и остановку в конце очереди.
  */
-export function pickNextQueueOutcome({
-	queue,
-	currentIndex,
-	isShuffle,
-	repeatMode,
-	autoAdvanced,
-}) {
+export function pickNextQueueOutcome({ queue, currentIndex, repeatMode, autoAdvanced }) {
 	if (!queue.length) return { action: "none" };
 
 	if (queue.length === 1) {
@@ -145,17 +197,6 @@ export function pickNextQueueOutcome({
 	}
 
 	const safeIdx = currentIndex >= 0 && currentIndex < queue.length ? currentIndex : 0;
-
-	// Если сразу после текущего трека стоит добавленный вручную («Play Next»), отдаём ему приоритет даже при Shuffle
-	const immediateNext = queue[safeIdx + 1];
-	if (isShuffle && immediateNext?.source !== "manual") {
-		let randIdx = safeIdx;
-		while (randIdx === safeIdx) {
-			randIdx = Math.floor(Math.random() * queue.length);
-		}
-		return { action: "select", index: randIdx };
-	}
-
 	const nextIdx = safeIdx + 1;
 	if (nextIdx < queue.length) {
 		return { action: "select", index: nextIdx };

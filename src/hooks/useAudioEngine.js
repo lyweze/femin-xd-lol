@@ -21,6 +21,8 @@ export function useAudioEngine({
 	isMuted,
 	onEnded,
 	onDurationDetected,
+	onExternalPlay,
+	onExternalPause,
 }) {
 	const trackId = currentTrack?.id ?? null;
 	const trackDurationFallback = currentTrack?.duration_ms ?? 0;
@@ -50,10 +52,17 @@ export function useAudioEngine({
 	const durationMsRef = useRef(durationMs);
 	const useRealAudioRef = useRef(useRealAudio);
 	const lastOsPosSyncRef = useRef(0);
+	const onExternalPlayRef = useRef(onExternalPlay);
+	const onExternalPauseRef = useRef(onExternalPause);
+	// true между вызовом `audio.play()` и его завершением: паузы в этот момент — следствие
+	// смены источника самим движком, а не действия пользователя или ОС
+	const pendingPlayRef = useRef(false);
 
 	useEffect(() => {
 		onEndedRef.current = onEnded;
 		onDurationRef.current = onDurationDetected;
+		onExternalPlayRef.current = onExternalPlay;
+		onExternalPauseRef.current = onExternalPause;
 		repeatOneRef.current = repeatOne;
 		isPlayingRef.current = isPlaying;
 		trackIdRef.current = trackId;
@@ -62,17 +71,28 @@ export function useAudioEngine({
 	});
 
 	/**
-	 * Безопасно запускает `audio.play()`, помечая трек проблемным при `NotSupportedError`
-	 * (чтобы переключиться на симулятор и не спамить необработанными режектами).
+	 * Безопасно запускает `audio.play()`:
+	 * - `NotSupportedError` помечает трек проблемным (переключение на симулятор);
+	 * - `NotAllowedError` (браузер заблокировал автозапуск без жеста пользователя)
+	 *   возвращает UI в состояние паузы, чтобы он не показывал «играет» в тишине.
 	 */
 	const safePlay = useCallback((targetTrackId) => {
 		const audio = audioRef.current;
 		if (!audio) return;
-		audio.play().catch((err) => {
-			if (err?.name === "NotSupportedError") {
-				setFailedTrackId(targetTrackId ?? trackIdRef.current);
-			}
-		});
+		pendingPlayRef.current = true;
+		audio
+			.play()
+			.then(() => {
+				pendingPlayRef.current = false;
+			})
+			.catch((err) => {
+				pendingPlayRef.current = false;
+				if (err?.name === "NotSupportedError") {
+					setFailedTrackId(targetTrackId ?? trackIdRef.current);
+				} else if (err?.name === "NotAllowedError") {
+					onExternalPauseRef.current?.();
+				}
+			});
 	}, []);
 
 	// 1. Инициализация единого экземпляра <audio> на весь жизненный цикл провайдера
@@ -142,21 +162,39 @@ export function useAudioEngine({
 			setFailedTrackId(trackIdRef.current);
 		};
 
+		// Браузер/ОС сами запустили или остановили звук (медиа-клавиши, звонок,
+		// отключение наушников, прерывание другим приложением) — синхронизируем UI.
+		const handlePlay = () => {
+			if (!isPlayingRef.current) onExternalPlayRef.current?.();
+		};
+
+		const handlePause = () => {
+			// Конец трека обрабатывает `ended`, а паузы без источника или во время
+			// запуска нового трека — внутренние действия самого движка
+			if (audio.ended || pendingPlayRef.current || !audio.getAttribute("src")) return;
+			if (isPlayingRef.current) onExternalPauseRef.current?.();
+		};
+
 		audio.addEventListener("timeupdate", handleTimeUpdate);
 		audio.addEventListener("loadedmetadata", handleLoadedMetadata);
 		audio.addEventListener("ended", handleEnded);
 		audio.addEventListener("error", handleError);
+		audio.addEventListener("play", handlePlay);
+		audio.addEventListener("pause", handlePause);
 		document.addEventListener("visibilitychange", handleVisibilityChange);
 
 		return () => {
-			audio.pause();
-			audio.removeAttribute("src");
-			audio.load();
+			// Сначала снимаем слушатели, чтобы остановка при размонтировании не дёргала коллбэки
 			audio.removeEventListener("timeupdate", handleTimeUpdate);
 			audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
 			audio.removeEventListener("ended", handleEnded);
 			audio.removeEventListener("error", handleError);
+			audio.removeEventListener("play", handlePlay);
+			audio.removeEventListener("pause", handlePause);
 			document.removeEventListener("visibilitychange", handleVisibilityChange);
+			audio.pause();
+			audio.removeAttribute("src");
+			audio.load();
 		};
 	}, [safePlay]);
 

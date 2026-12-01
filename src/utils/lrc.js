@@ -5,7 +5,15 @@
 
 const LRC_TAG_REGEX = /^\[(ar|ti|al|au|by|la|re|ve|length):(.*)\]$/i;
 const LRC_OFFSET_REGEX = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
-const LRC_LINE_REGEX = /^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
+// Один таймкод в начале строки; у повторяющихся строк (припев) их может быть несколько подряд
+const LRC_TIME_TAG_REGEX = /^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/;
+
+function timeTagToMs(match) {
+	const min = Number(match[1]);
+	const sec = Number(match[2]);
+	const frac = match[3] ? Number(match[3].padEnd(3, "0")) : 0;
+	return min * 60000 + sec * 1000 + frac;
+}
 
 /**
  * Парсит LRC или обычный текст в структурированный документ
@@ -38,20 +46,33 @@ export function parseLrcDocument(raw) {
 			continue;
 		}
 
-		const lineMatch = trimmed.match(LRC_LINE_REGEX);
-		if (lineMatch) {
-			const min = Number(lineMatch[1]);
-			const sec = Number(lineMatch[2]);
-			const frac = lineMatch[3] ? Number(lineMatch[3].padEnd(3, "0")) : 0;
-			lines.push({
-				start_ms: min * 60000 + sec * 1000 + frac,
-				end_ms: null,
-				text: lineMatch[4],
-			});
+		// `[00:12.00][00:45.00] Припев` — одна строка текста на каждый таймкод
+		const stamps = [];
+		let rest = trimmed;
+		let tagMatch = rest.match(LRC_TIME_TAG_REGEX);
+		while (tagMatch) {
+			stamps.push(timeTagToMs(tagMatch));
+			rest = rest.slice(tagMatch[0].length);
+			tagMatch = rest.match(LRC_TIME_TAG_REGEX);
+		}
+
+		if (stamps.length > 0) {
+			const text = rest.trim();
+			for (const startMs of stamps) {
+				lines.push({ start_ms: startMs, end_ms: null, text });
+			}
 		} else {
-			lines.push({ start_ms: 0, end_ms: null, text: trimmed });
+			lines.push({ start_ms: 0, end_ms: null, text: trimmed, untimed: true });
 		}
 	}
+
+	// Если таймкоды есть у всех строк, упорядочиваем по времени: в LRC повторы
+	// записываются одной строкой, а файлы бывают отсортированы не по порядку
+	const allTimed = lines.length > 0 && lines.every((line) => !line.untimed);
+	if (allTimed) {
+		lines.sort((a, b) => a.start_ms - b.start_ms);
+	}
+	for (const line of lines) delete line.untimed;
 
 	const synced = lines.some((line) => line.start_ms > 0);
 	return { lines, synced, offsetMs, language };

@@ -3,7 +3,11 @@
 // ============================================================================
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { adminApi } from "../../api/adminApi.js";
-import { getAlbumPublicationStatus } from "../utils/albumHelpers.js";
+import {
+	buildTrackOrderItems,
+	getAlbumPublicationStatus,
+	getNextTrackNo,
+} from "../utils/albumHelpers.js";
 
 const STUDIO_POLL_INTERVAL_MS = 3000;
 
@@ -150,11 +154,12 @@ export function useAlbumStudio(albumId) {
 
 	const addTrack = useCallback(
 		async (payload) => {
+			const discNo = Number(payload.disc_no) || 1;
 			const { track } = await adminApi.createTrack({
-				album_id: albumId,
-				disc_no: payload.disc_no || 1,
-				track_no: payload.track_no || tracksRef.current.length + 1,
 				...payload,
+				album_id: albumId,
+				disc_no: discNo,
+				track_no: Number(payload.track_no) || getNextTrackNo(tracksRef.current, discNo),
 			});
 			setState((prev) => ({
 				...prev,
@@ -214,12 +219,9 @@ export function useAlbumStudio(albumId) {
 	const reorderTracks = useCallback(
 		async (orderedTracks) => {
 			const previous = tracksRef.current;
-			setTracks(orderedTracks);
-			const items = orderedTracks.map((t, idx) => ({
-				track_id: t.id,
-				disc_no: t.disc_no || 1,
-				track_no: idx + 1,
-			}));
+			const items = buildTrackOrderItems(orderedTracks);
+			// Оптимистично показываем и новый порядок, и новые номера
+			setTracks(orderedTracks.map((t, idx) => ({ ...t, track_no: items[idx].track_no })));
 			try {
 				const data = await adminApi.setAlbumTrackOrder(albumId, items);
 				setTracks(data.tracks);

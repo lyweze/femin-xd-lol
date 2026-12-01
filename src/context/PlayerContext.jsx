@@ -42,7 +42,10 @@ import {
 	pickPrevQueueOutcome,
 	reconcileQueueWithLocalTracks,
 	removeQueueEntry,
+	restoreOriginalOrder,
 	shuffleList,
+	shuffleUpcoming,
+	startShuffledFrom,
 } from "./playerQueue.js";
 import { useLocalTrackManager } from "./useLocalTrackManager.js";
 
@@ -112,6 +115,8 @@ export function PlayerProvider({ children }) {
 	const currentTimeRef = useRef(0);
 	const durationRef = useRef(0);
 	const restartRef = useRef(() => {});
+	// Порядок слотов очереди (uid) до включения Shuffle — нужен, чтобы вернуть исходный порядок
+	const shuffleOriginRef = useRef(null);
 
 	const coverUrl = currentTrack?.cover?.small_url ?? null;
 	const fallbackAccent = currentTrack?.accent || DEFAULT_ACCENT;
@@ -178,10 +183,15 @@ export function PlayerProvider({ children }) {
 			}
 			const items = buildQueueFromTracks(nextQueue, "context");
 			const foundIdx = items.findIndex((item) => item.track.id === track.id);
-			setQueueState({
-				items,
-				currentIndex: foundIdx >= 0 ? foundIdx : 0,
-			});
+			const startIdx = foundIdx >= 0 ? foundIdx : 0;
+			if (isShuffleRef.current) {
+				// Shuffle включён: выбранный трек играет первым, остальные контекста перемешаны
+				shuffleOriginRef.current = items.map((item) => item.uid);
+				setQueueState({ items: startShuffledFrom(items, startIdx), currentIndex: 0 });
+			} else {
+				shuffleOriginRef.current = null;
+				setQueueState({ items, currentIndex: startIdx });
+			}
 			setIsPlaying(true);
 			return;
 		}
@@ -207,12 +217,14 @@ export function PlayerProvider({ children }) {
 	/** Заменяет очередь коллекцией и запускает воспроизведение с первой позиции */
 	const playQueue = useCallback((tracks, { shuffle = false } = {}) => {
 		if (!Array.isArray(tracks) || tracks.length === 0) return;
-		const ordered = shuffle ? shuffleList(tracks) : [...tracks];
+		const items = buildQueueFromTracks(tracks, "context");
+		shuffleOriginRef.current = shuffle ? items.map((item) => item.uid) : null;
+		const ordered = shuffle ? shuffleList(items) : items;
+		isShuffleRef.current = shuffle;
 		setIsShuffle(shuffle);
 
-		const items = buildQueueFromTracks(ordered, "context");
-		const restartingSame = currentTrackRef.current?.id === ordered[0].id;
-		setQueueState({ items, currentIndex: 0 });
+		const restartingSame = currentTrackRef.current?.id === ordered[0].track.id;
+		setQueueState({ items: ordered, currentIndex: 0 });
 		if (restartingSame) {
 			restartRef.current(true);
 		}
@@ -284,11 +296,11 @@ export function PlayerProvider({ children }) {
 
 	/** Удаляет слот очереди по его уникальному `uid` */
 	const removeFromQueue = useCallback((targetUid) => {
-		setQueueState((prev) => {
-			const res = removeQueueEntry(prev.items, prev.currentIndex, targetUid);
-			if (res.currentIndex < 0) setIsPlaying(false);
-			return { items: res.queue, currentIndex: res.currentIndex };
-		});
+		const { items, currentIndex } = queueStateRef.current;
+		const res = removeQueueEntry(items, currentIndex, targetUid);
+		if (res.queue === items) return;
+		setQueueState({ items: res.queue, currentIndex: res.currentIndex });
+		if (res.currentIndex < 0) setIsPlaying(false);
 	}, []);
 
 	/** Очищает все предстоящие треки, оставляя текущий и историю */
@@ -313,6 +325,24 @@ export function PlayerProvider({ children }) {
 		setIsPlaying((prev) => !prev);
 	}, []);
 
+	/**
+	 * Явный запуск (для медиа-клавиш ОС и экрана блокировки). В отличие от `togglePlay`
+	 * никогда не ставит на паузу, даже если состояние UI разошлось с `<audio>`.
+	 */
+	const play = useCallback(() => {
+		const { items, currentIndex } = queueStateRef.current;
+		if (!items.length) return;
+		if (currentIndex < 0) {
+			setQueueState((prev) => ({ ...prev, currentIndex: 0 }));
+		}
+		setIsPlaying(true);
+	}, []);
+
+	/** Явная пауза (для медиа-клавиш ОС и внешних прерываний воспроизведения) */
+	const pause = useCallback(() => {
+		setIsPlaying(false);
+	}, []);
+
 	/** Переход к следующему треку по очереди */
 	const nextTrack = useCallback((autoAdvanced = false) => {
 		if (!autoAdvanced) {
@@ -321,7 +351,6 @@ export function PlayerProvider({ children }) {
 		const outcome = pickNextQueueOutcome({
 			queue: queueStateRef.current.items,
 			currentIndex: queueStateRef.current.currentIndex,
-			isShuffle: isShuffleRef.current,
 			repeatMode: repeatModeRef.current,
 			autoAdvanced,
 		});
@@ -368,6 +397,10 @@ export function PlayerProvider({ children }) {
 		isMuted,
 		onEnded: handleTrackEnded,
 		onDurationDetected: handleDurationDetected,
+		// Синхронизация с паузой/запуском, которые сделал сам браузер или ОС
+		// (звонок, отключение наушников, блокировка автозапуска)
+		onExternalPlay: play,
+		onExternalPause: pause,
 	});
 
 	useEffect(() => {
@@ -419,8 +452,26 @@ export function PlayerProvider({ children }) {
 		setIsMuted((prev) => !prev);
 	}, []);
 
+	/**
+	 * Включает перемешивание предстоящих треков или возвращает исходный порядок.
+	 * Рефы обновляются сразу, чтобы двойной клик до перерисовки не ломал очередь.
+	 */
 	const toggleShuffle = useCallback(() => {
-		setIsShuffle((prev) => !prev);
+		const { items, currentIndex } = queueStateRef.current;
+		let nextState;
+		if (isShuffleRef.current) {
+			const restored = restoreOriginalOrder(items, currentIndex, shuffleOriginRef.current);
+			nextState = { items: restored.queue, currentIndex: restored.currentIndex };
+			shuffleOriginRef.current = null;
+		} else {
+			shuffleOriginRef.current = items.map((item) => item.uid);
+			nextState = { items: shuffleUpcoming(items, currentIndex), currentIndex };
+		}
+		const nextShuffle = !isShuffleRef.current;
+		isShuffleRef.current = nextShuffle;
+		queueStateRef.current = nextState;
+		setQueueState(nextState);
+		setIsShuffle(nextShuffle);
 	}, []);
 
 	const cycleRepeat = useCallback(() => {
@@ -587,6 +638,8 @@ export function PlayerProvider({ children }) {
 		isPlaying,
 		volume,
 		isFullscreenOpen,
+		play,
+		pause,
 		togglePlay,
 		nextTrack,
 		prevTrack,
@@ -672,6 +725,8 @@ export function PlayerProvider({ children }) {
 			moveQueueItem,
 			removeFromQueue,
 			clearUpcomingQueue,
+			play,
+			pause,
 			togglePlay,
 			nextTrack,
 			prevTrack,
@@ -702,6 +757,8 @@ export function PlayerProvider({ children }) {
 			setFullscreenPane,
 		}),
 		[
+			play,
+			pause,
 			playTrack,
 			playQueue,
 			playQueueIndex,

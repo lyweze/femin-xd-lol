@@ -33,6 +33,9 @@ export const ACCEPTED_AUDIO_EXTS = new Set([
 	"webm",
 ]);
 
+const STORAGE_FAILED_MESSAGE =
+	"Не удалось сохранить файл в хранилище браузера: не хватает места или включён приватный режим.";
+
 const mediaCache = new Map(); // trackId -> { audioUrl: string | null, cover: ImageSet | null }
 const listeners = new Set();
 let cachedSnapshot = null;
@@ -391,8 +394,19 @@ export async function saveLocalTrack({
 		Number(durationMs) > 0 ? Math.floor(durationMs) : await probeAudioDurationMs(audioFile);
 
 	const fallbackCover = makeImageSet(palette.primary, palette.secondary, cleanTitle);
-	const audioUrl = typeof URL !== "undefined" ? URL.createObjectURL(audioFile) : null;
 
+	// Сначала сохраняем сам файл: если IndexedDB недоступна или кончилось место,
+	// трек не должен появиться в библиотеке, чтобы после перезагрузки не остаться без звука
+	const stored = await putMediaInIdb({
+		id,
+		audioBlob: audioFile,
+		cover: cover ?? null,
+	});
+	if (!stored) {
+		throw new Error(STORAGE_FAILED_MESSAGE);
+	}
+
+	const audioUrl = typeof URL !== "undefined" ? URL.createObjectURL(audioFile) : null;
 	mediaCache.set(id, {
 		audioUrl,
 		cover: cover ?? null,
@@ -426,11 +440,6 @@ export async function saveLocalTrack({
 
 	const existing = readStoredMetaList();
 	writeStoredMetaList([meta, ...existing]);
-	await putMediaInIdb({
-		id,
-		audioBlob: audioFile,
-		cover: cover ?? null,
-	});
 	notifyLocalTracksChanged();
 
 	return {
@@ -467,17 +476,12 @@ export async function updateLocalTrack(
 	};
 
 	let nextAudioBlob = idbRecord.audioBlob ?? null;
-	let nextAudioUrl = cached.audioUrl;
 	let nextAudioName = existingMeta.audio_file_name;
 	let nextAudioSize = existingMeta.audio_size_bytes;
 	let nextDurationMs = existingMeta.duration_ms;
 
 	if (audioFile) {
-		if (nextAudioUrl && typeof URL !== "undefined") {
-			URL.revokeObjectURL(nextAudioUrl);
-		}
 		nextAudioBlob = audioFile;
-		nextAudioUrl = typeof URL !== "undefined" ? URL.createObjectURL(audioFile) : null;
 		nextAudioName = audioFile.name || nextAudioName;
 		nextAudioSize = Number(audioFile.size) || nextAudioSize;
 		nextDurationMs =
@@ -522,6 +526,23 @@ export async function updateLocalTrack(
 		],
 	};
 
+	// Файл и обложку сохраняем до метаданных: при ошибке трек остаётся в прежнем рабочем виде
+	const stored = await putMediaInIdb({
+		id: trackId,
+		audioBlob: nextAudioBlob,
+		cover: nextCover,
+	});
+	if (!stored) {
+		throw new Error(STORAGE_FAILED_MESSAGE);
+	}
+
+	// Старый blob-URL освобождаем только после успешной записи нового файла
+	let nextAudioUrl = cached.audioUrl;
+	if (audioFile && typeof URL !== "undefined") {
+		if (nextAudioUrl) URL.revokeObjectURL(nextAudioUrl);
+		nextAudioUrl = URL.createObjectURL(audioFile);
+	}
+
 	mediaCache.set(trackId, {
 		audioUrl: nextAudioUrl,
 		cover: nextCover,
@@ -530,11 +551,6 @@ export async function updateLocalTrack(
 	writeStoredMetaList(
 		list.map((item) => (item.id === trackId ? updatedMeta : item)),
 	);
-	await putMediaInIdb({
-		id: trackId,
-		audioBlob: nextAudioBlob,
-		cover: nextCover,
-	});
 	notifyLocalTracksChanged();
 
 	return {

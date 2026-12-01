@@ -16,6 +16,8 @@ export function useSystemIntegration({
 	isPlaying,
 	volume = 0.85,
 	isFullscreenOpen,
+	play,
+	pause,
 	togglePlay,
 	nextTrack,
 	prevTrack,
@@ -31,10 +33,11 @@ export function useSystemIntegration({
 	closeFullscreen,
 	toggleFullscreen,
 }) {
-	const isPlayingRef = useRef(isPlaying);
 	const isFullscreenOpenRef = useRef(isFullscreenOpen);
 	const volumeRef = useRef(volume);
 	const actionsRef = useRef({
+		play,
+		pause,
 		togglePlay,
 		nextTrack,
 		prevTrack,
@@ -52,10 +55,11 @@ export function useSystemIntegration({
 	});
 
 	useEffect(() => {
-		isPlayingRef.current = isPlaying;
 		isFullscreenOpenRef.current = isFullscreenOpen;
 		volumeRef.current = volume;
 		actionsRef.current = {
+			play,
+			pause,
 			togglePlay,
 			nextTrack,
 			prevTrack,
@@ -97,15 +101,13 @@ export function useSystemIntegration({
 			}
 		};
 
+		// Явные play/pause вместо togglePlay: если UI разошёлся с реальным звуком
+		// (например, после звонка), кнопка «Play» на экране блокировки всё равно запустит трек
 		registerMediaHandler("play", () => {
-			if (!isPlayingRef.current) {
-				actionsRef.current.togglePlay?.();
-			}
+			actionsRef.current.play?.();
 		});
 		registerMediaHandler("pause", () => {
-			if (isPlayingRef.current) {
-				actionsRef.current.togglePlay?.();
-			}
+			actionsRef.current.pause?.();
 		});
 		registerMediaHandler("previoustrack", () => {
 			actionsRef.current.prevTrack?.();
@@ -125,14 +127,10 @@ export function useSystemIntegration({
 					actionsRef.current.togglePlay?.();
 					break;
 				case "play":
-					if (!isPlayingRef.current) {
-						actionsRef.current.togglePlay?.();
-					}
+					actionsRef.current.play?.();
 					break;
 				case "pause":
-					if (isPlayingRef.current) {
-						actionsRef.current.togglePlay?.();
-					}
+					actionsRef.current.pause?.();
 					break;
 				case "next":
 					actionsRef.current.nextTrack?.();
@@ -224,12 +222,17 @@ export function useSystemIntegration({
 					actionsRef.current.toggleMute?.();
 					break;
 				case "KeyL":
+					// Закрытый плеер открывается сразу на тексте, открытый — переключает панель
 					e.preventDefault();
-					actionsRef.current.toggleShowLyrics?.();
+					actionsRef.current.onOpenLyrics?.();
 					break;
 				case "KeyQ":
 					e.preventDefault();
-					actionsRef.current.toggleQueuePane?.();
+					if (isFullscreenOpenRef.current) {
+						actionsRef.current.toggleQueuePane?.();
+					} else {
+						actionsRef.current.onOpenQueue?.();
+					}
 					break;
 				case "ArrowLeft":
 					if (tagName === "INPUT" || target?.getAttribute?.("role") === "slider") return;
