@@ -1,0 +1,1 @@
+import{V as e,z as t}from"./Icons-BTb2TRHf.js";var n=e(t(),1);function r(e,t){(0,n.useEffect)(()=>{if(!e)return;let n=e=>{e.key===`Escape`&&!e.defaultPrevented&&(e.preventDefault(),t?.())};return window.addEventListener(`keydown`,n,!0),()=>window.removeEventListener(`keydown`,n,!0)},[e,t])}export{r as t};
