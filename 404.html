@@ -7,11 +7,12 @@
       // GitHub Pages SPA fallback: сохраняет исходный вложенный путь в sessionStorage
       // и переводит на корень /femin-xd-lol/, где index.html восстанавливает адрес до старта React.
       (function () {
-        var base = "/femin-xd-lol/";
+        var ghBase = "/femin-xd-lol/";
+        var fullPath =
+          window.location.pathname + window.location.search + window.location.hash;
+        var base = fullPath.indexOf(ghBase) === 0 ? ghBase : "/";
         try {
-          var fullPath =
-            window.location.pathname + window.location.search + window.location.hash;
-          if (fullPath.indexOf(base) === 0) {
+          if (fullPath.charAt(0) === "/" && fullPath.charAt(1) !== "/") {
             window.sessionStorage.setItem("gh_pages_redirect", fullPath);
           }
         } catch {
