@@ -43,10 +43,13 @@ function MonolithicSlider({
 	}, []);
 
 	const updateFromClientX = useCallback(
-		(clientX) => {
+		(clientX, cachedRect = null) => {
 			const el = sliderRef.current;
 			if (!el) return;
-			const rect = el.getBoundingClientRect();
+			const rect =
+				cachedRect && cachedRect.width > 0
+					? cachedRect
+					: el.getBoundingClientRect();
 			if (rect.width <= 0) return;
 			onChangeRatio?.(clampUnit((clientX - rect.left) / rect.width));
 		},
@@ -58,9 +61,12 @@ function MonolithicSlider({
 		e.preventDefault();
 		dragCleanupRef.current?.();
 		setIsDragging(true);
-		updateFromClientX(e.clientX);
 
-		const onMove = (moveEvent) => updateFromClientX(moveEvent.clientX);
+		// Кэшируем геометрию слайдера один раз на старте драга, чтобы pointermove не вызывал reflow
+		const startRect = sliderRef.current?.getBoundingClientRect() ?? null;
+		updateFromClientX(e.clientX, startRect);
+
+		const onMove = (moveEvent) => updateFromClientX(moveEvent.clientX, startRect);
 		const onUp = () => {
 			setIsDragging(false);
 			window.removeEventListener("pointermove", onMove);

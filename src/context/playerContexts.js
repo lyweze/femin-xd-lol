@@ -1,7 +1,8 @@
 // ============================================================================
 // Split Context плеера: доменное разделение состояния для точечных ререндеров
 // - LibraryStateContext:  каталог, локальные треки, плейлисты, лайки, тексты
-// - PlaybackStateContext: текущий трек, очередь, Play/Pause, громкость, shuffle/repeat
+// - PlaybackStateContext: текущий трек, очередь, Play/Pause, shuffle/repeat/crossfade
+// - PlayerVolumeContext:  громкость и mute (изолировано от списков при драге слайдера)
 // - PlayerUiStateContext: полноэкранный режим, контекстное меню, редактор трека, тосты
 // - PlayerTimeContext:    высокочастотные тики таймера (currentTimeMs / durationMs / progress)
 // - PlayerActionsContext: стабильные мемоизированные методы (0 ререндеров)
@@ -10,6 +11,7 @@ import { createContext, useContext } from "react";
 
 export const LibraryStateContext = createContext(null);
 export const PlaybackStateContext = createContext(null);
+export const PlayerVolumeContext = createContext(null);
 export const PlayerUiStateContext = createContext(null);
 export const PlayerTimeContext = createContext(null);
 export const PlayerActionsContext = createContext(null);
@@ -21,10 +23,17 @@ export function useLibraryState() {
 	return ctx;
 }
 
-/** Состояние воспроизведения, очереди, громкости и режимов Shuffle / Repeat */
+/** Состояние воспроизведения, очереди и режимов Shuffle / Repeat / Crossfade */
 export function usePlaybackState() {
 	const ctx = useContext(PlaybackStateContext);
 	if (!ctx) throw new Error("usePlaybackState must be used inside <PlayerProvider>");
+	return ctx;
+}
+
+/** Громкость и режим Mute (подписываются только контролы громкости) */
+export function useVolumeState() {
+	const ctx = useContext(PlayerVolumeContext);
+	if (!ctx) throw new Error("useVolumeState must be used inside <PlayerProvider>");
 	return ctx;
 }
 

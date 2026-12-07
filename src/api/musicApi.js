@@ -20,6 +20,8 @@ function getMergedTracks(localTracks = getLocalTracksSnapshot()) {
 	return localTracks.length > 0 ? [...localTracks, ...MOCK_TRACKS] : MOCK_TRACKS;
 }
 
+const localArtistsCache = new WeakMap();
+
 /** Собирает уникальных артистов из локальных треков (для поиска и страниц артистов) */
 function collectLocalArtists(localTracks) {
 	const map = new Map();
@@ -39,8 +41,19 @@ function collectLocalArtists(localTracks) {
 }
 
 function getMergedArtists(allTracks) {
+	if (allTracks === MOCK_TRACKS) return MOCK_ARTISTS;
+	if (Array.isArray(allTracks) && localArtistsCache.has(allTracks)) {
+		return localArtistsCache.get(allTracks);
+	}
 	const localTracks = allTracks.filter((t) => t.is_local);
-	return [...collectLocalArtists(localTracks), ...MOCK_ARTISTS];
+	const merged =
+		localTracks.length > 0
+			? [...collectLocalArtists(localTracks), ...MOCK_ARTISTS]
+			: MOCK_ARTISTS;
+	if (Array.isArray(allTracks)) {
+		localArtistsCache.set(allTracks, merged);
+	}
+	return merged;
 }
 
 /**

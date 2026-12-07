@@ -15,35 +15,6 @@ import TrackList from "../../shared/track-list/TrackList.jsx";
 import { SearchIcon } from "../../shared/icons/Icons.jsx";
 import "./SearchPage.css";
 
-const MAX_QUICK_FILTERS = 4;
-
-/** Собирает быстрые фильтры из реального каталога (артисты, альбомы, треки) */
-function buildQuickFilters(catalogTracks) {
-	const seen = new Set();
-	const items = [];
-	const push = (label) => {
-		const clean = String(label || "").trim();
-		const key = clean.toLowerCase();
-		if (!clean || key === "unknown artist" || seen.has(key)) return;
-		seen.add(key);
-		items.push({ label: clean, query: clean });
-	};
-
-	for (const album of musicApi.getAlbums()) {
-		if (items.length >= MAX_QUICK_FILTERS) break;
-		push(album.title);
-	}
-	for (const artist of musicApi.getArtists(catalogTracks)) {
-		if (items.length >= MAX_QUICK_FILTERS) break;
-		push(artist.name);
-	}
-	for (const track of catalogTracks) {
-		if (items.length >= MAX_QUICK_FILTERS) break;
-		push(track.title);
-	}
-	return items;
-}
-
 function SearchPage() {
 	const isMobile = useMediaQuery("(max-width: 768px)");
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -62,7 +33,6 @@ function SearchPage() {
 	const releasesRef = useHorizontalScroll();
 	const { playlists, catalogTracks, recentlyPlayedIds } = useLibraryState();
 
-	const quickFilters = useMemo(() => buildQuickFilters(catalogTracks), [catalogTracks]);
 	const recentTracks = useMemo(() => {
 		if (recentlyPlayedIds.length > 0) {
 			const byId = new Map(catalogTracks.map((t) => [t.id, t]));
@@ -135,30 +105,10 @@ function SearchPage() {
 
 			<div className="page-scroll" ref={scrollRef}>
 				{!deferredQuery ? (
-					<>
-						{quickFilters.length > 0 && (
-							<section className="search-section">
-								<h2 className="section-title">Quick Filters</h2>
-								<div className="moods-grid">
-									{quickFilters.map((mood) => (
-										<button
-											key={mood.label}
-											type="button"
-											className="mood-card"
-											onClick={() => updateQuery(mood.query, { immediate: true })}
-										>
-											<span>{mood.label}</span>
-										</button>
-									))}
-								</div>
-							</section>
-						)}
-
-						<section className="search-section">
-							<h2 className="section-title">Recent Tracks</h2>
-							<TrackList tracks={recentTracks} queueTracks={catalogTracks} />
-						</section>
-					</>
+					<section className="search-section">
+						<h2 className="section-title">Recent Tracks</h2>
+						<TrackList tracks={recentTracks} queueTracks={catalogTracks} />
+					</section>
 				) : !hasAnyResult ? (
 					<p className="search-empty">Nothing found for «{deferredQuery}»</p>
 				) : (

@@ -1,5 +1,5 @@
 // ============================================================================
-// Корневой компонент приложения: провайдеры, роутер и разделение чанка админки
+// Корневой компонент приложения: провайдеры, роутер и разделение чанков страниц/модалок
 // ============================================================================
 import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
@@ -8,20 +8,32 @@ import "./App.css";
 import { AppRouter } from "./platform/AppRouter.jsx";
 import TitlebarDrag from "./platform/TitlebarDrag.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
+import { useAuth } from "./context/authContext.js";
 import { PlayerProvider } from "./context/PlayerContext.jsx";
-import AccountEditModal from "./components/auth/AccountEditModal.jsx";
 import { RequireAdmin } from "./components/auth/RequireAdmin.jsx";
 import ErrorBoundary from "./components/shared/ErrorBoundary.jsx";
 
 import PlayerLayout from "./components/layout/PlayerLayout.jsx";
 import MainPage from "./components/pages/main-page/MainPage.jsx";
-import SearchPage from "./components/pages/search-page/SearchPage.jsx";
-import LibraryPage from "./components/pages/library-page/LibraryPage.jsx";
-import PlaylistPage from "./components/pages/playlist-page/PlaylistPage.jsx";
-import ArtistPage from "./components/pages/artist-page/ArtistPage.jsx";
 
-// Админ-студия загружается ленивым чанком, чтобы не утяжелять основной бандл плеера
+// Второстепенные страницы, модалка профиля и админка загружаются ленивыми чанками
+const SearchPage = lazy(() => import("./components/pages/search-page/SearchPage.jsx"));
+const LibraryPage = lazy(() => import("./components/pages/library-page/LibraryPage.jsx"));
+const PlaylistPage = lazy(() => import("./components/pages/playlist-page/PlaylistPage.jsx"));
+const ArtistPage = lazy(() => import("./components/pages/artist-page/ArtistPage.jsx"));
+const AccountEditModal = lazy(() => import("./components/auth/AccountEditModal.jsx"));
 const AdminLayout = lazy(() => import("./admin/AdminLayout.jsx"));
+
+/** Подгружает чанк модалки профиля только при фактическом открытии */
+function AccountModalHost() {
+	const { isAccountModalOpen } = useAuth();
+	if (!isAccountModalOpen) return null;
+	return (
+		<Suspense fallback={null}>
+			<AccountEditModal />
+		</Suspense>
+	);
+}
 
 function App() {
 	return (
@@ -62,7 +74,7 @@ function App() {
 						<Route path="*" element={<Navigate to="/" replace />} />
 					</Routes>
 				</AppRouter>
-				<AccountEditModal />
+				<AccountModalHost />
 			</PlayerProvider>
 		</AuthProvider>
 	);

@@ -62,20 +62,36 @@ function buildMediaUrl(relativePath) {
 }
 
 /**
- * Собирает объект Image: локальная картинка + SVG-заглушка на случай ошибки,
- * либо только заглушка, если картинки в папке нет.
+ * Собирает объект Image: локальная картинка + ленивая SVG-заглушка на случай ошибки
+ * (SVG генерируется только при реальной ошибке загрузки), либо сразу заглушка, если картинки нет.
  */
 function makeCoverImage(coverPath, primary, secondary, label) {
-	const fallback = makeImageSet(primary, secondary, label);
 	const coverUrl = buildMediaUrl(coverPath);
-	if (!coverUrl) return fallback;
+	if (!coverUrl) {
+		return makeImageSet(primary, secondary, label);
+	}
+
+	let fallbackCache = null;
+	const getFallback = () => {
+		if (!fallbackCache) {
+			fallbackCache = makeImageSet(primary, secondary, label);
+		}
+		return fallbackCache;
+	};
+
 	return {
 		small_url: coverUrl,
 		medium_url: coverUrl,
 		large_url: coverUrl,
-		fallback_small_url: fallback.small_url,
-		fallback_medium_url: fallback.medium_url,
-		fallback_large_url: fallback.large_url,
+		get fallback_small_url() {
+			return getFallback().small_url;
+		},
+		get fallback_medium_url() {
+			return getFallback().medium_url;
+		},
+		get fallback_large_url() {
+			return getFallback().large_url;
+		},
 	};
 }
 
@@ -152,24 +168,38 @@ export const MOCK_PLAYLISTS = [
 export const MOCK_LYRICS = {};
 
 // ============================================================================
-// Поисковые хелперы по мок-каталогу
+// Поисковые индексы O(1) и хелперы по мок-каталогу
 // ============================================================================
+const ARTISTS_BY_ID = new Map(MOCK_ARTISTS.map((artist) => [artist.id, artist]));
+const ALBUMS_BY_ID = new Map(MOCK_ALBUMS.map((album) => [album.id, album]));
+const TRACKS_BY_ALBUM_ID = new Map();
+
+for (const track of MOCK_TRACKS) {
+	if (!track.album_id) continue;
+	const list = TRACKS_BY_ALBUM_ID.get(track.album_id);
+	if (list) {
+		list.push(track);
+	} else {
+		TRACKS_BY_ALBUM_ID.set(track.album_id, [track]);
+	}
+}
+for (const list of TRACKS_BY_ALBUM_ID.values()) {
+	list.sort((a, b) => a.disc_no - b.disc_no || a.track_no - b.track_no);
+}
 
 /** Ищет артиста по UUID */
 export function getArtistById(id) {
-	return MOCK_ARTISTS.find((a) => a.id === id) ?? null;
+	return ARTISTS_BY_ID.get(id) ?? null;
 }
 
 /** Ищет альбом по UUID */
 export function getAlbumById(id) {
-	return MOCK_ALBUMS.find((al) => al.id === id) ?? null;
+	return ALBUMS_BY_ID.get(id) ?? null;
 }
 
 /** Возвращает треки альбома, отсортированные по диску и порядковому номеру */
 export function getTracksByAlbumId(albumId) {
-	return MOCK_TRACKS.filter((t) => t.album_id === albumId).sort(
-		(a, b) => a.disc_no - b.disc_no || a.track_no - b.track_no,
-	);
+	return TRACKS_BY_ALBUM_ID.get(albumId) ?? [];
 }
 
 /** Разворачивает список ID треков плейлиста в реальные объекты треков */

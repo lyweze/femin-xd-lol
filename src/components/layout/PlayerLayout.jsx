@@ -3,21 +3,51 @@
 // Десктоп/планшет (> 768px): боковой Sidebar + плавающий нижний плеер
 // Мобильные (<= 768px): нижний MobileTabBar + MobileMenuSheet + компактный мини-плеер
 // ============================================================================
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { usePlayerActions, usePlayerUiState } from "../../context/playerContexts.js";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import { useSidebar } from "../../hooks/useSidebar.js";
-import PlaylistEditModal from "../playlist/playlist-edit-modal/PlaylistEditModal.jsx";
 import { ChevronRightIcon, QueueIcon } from "../shared/icons/Icons.jsx";
-import TrackActionMenu from "../shared/track-action-menu/TrackActionMenu.jsx";
-import TrackUploadModal from "../shared/track-upload-modal/TrackUploadModal.jsx";
 import AmbientBg from "./ambient-bg/AmbientBg.jsx";
-import MobileMenuSheet from "./mobile-menu-sheet/MobileMenuSheet.jsx";
 import MobileTabBar from "./mobile-tab-bar/MobileTabBar.jsx";
 import Sidebar from "./sidebar/Sidebar.jsx";
 import FloatingPlayer from "../player/floating-player/FloatingPlayer.jsx";
 import FullscreenPlayer from "../player/fullscreen-player/FullscreenPlayer.jsx";
+
+// Тяжёлые оверлеи загружаются только при фактическом открытии пользователем
+const MobileMenuSheet = lazy(() => import("./mobile-menu-sheet/MobileMenuSheet.jsx"));
+const PlaylistEditModal = lazy(() =>
+	import("../playlist/playlist-edit-modal/PlaylistEditModal.jsx"),
+);
+const TrackActionMenu = lazy(() =>
+	import("../shared/track-action-menu/TrackActionMenu.jsx"),
+);
+const TrackUploadModal = lazy(() =>
+	import("../shared/track-upload-modal/TrackUploadModal.jsx"),
+);
+
+/** Подгружает контекстное меню трека только при открытии (изолировано по `usePlayerUiState`) */
+function TrackActionMenuHost() {
+	const { trackMenuState } = usePlayerUiState();
+	if (!trackMenuState) return null;
+	return (
+		<Suspense fallback={null}>
+			<TrackActionMenu />
+		</Suspense>
+	);
+}
+
+/** Подгружает модалку загрузки/редактирования локального трека только при открытии */
+function TrackUploadModalHost() {
+	const { trackEditorState } = usePlayerUiState();
+	if (!trackEditorState) return null;
+	return (
+		<Suspense fallback={null}>
+			<TrackUploadModal />
+		</Suspense>
+	);
+}
 
 /** Всплывающая плашка подтверждения действий с очередью */
 function QueueNoticeToast() {
@@ -47,8 +77,10 @@ function PlayerLayout() {
 	const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 	const [isCreatePlaylistOpen, setIsCreatePlaylistOpen] = useState(false);
 
+	const toggleMobileMenu = useCallback(() => setIsMobileMenuOpen((v) => !v), []);
 	const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
 	const openCreatePlaylist = useCallback(() => setIsCreatePlaylistOpen(true), []);
+	const closeCreatePlaylist = useCallback(() => setIsCreatePlaylistOpen(false), []);
 
 	useEffect(() => {
 		const onNewPlaylist = () => setIsCreatePlaylistOpen(true);
@@ -89,7 +121,9 @@ function PlayerLayout() {
 				<main className="main">
 					{/* Ключ по pathname перезапускает лёгкий вход страницы при навигации */}
 					<div className="page-transition" key={location.pathname}>
-						<Outlet context={outletContext} />
+						<Suspense fallback={null}>
+							<Outlet context={outletContext} />
+						</Suspense>
 					</div>
 
 					<FloatingPlayer isMobile={isMobile} />
@@ -100,34 +134,42 @@ function PlayerLayout() {
 				<>
 					<MobileTabBar
 						isMenuOpen={isMobileMenuOpen}
-						onToggleMenu={() => setIsMobileMenuOpen((v) => !v)}
+						onToggleMenu={toggleMobileMenu}
 						onNavigate={closeMobileMenu}
 					/>
-					<MobileMenuSheet
-						isOpen={isMobileMenuOpen}
-						onClose={closeMobileMenu}
-						onCreatePlaylist={openCreatePlaylist}
-					/>
+					{isMobileMenuOpen && (
+						<Suspense fallback={null}>
+							<MobileMenuSheet
+								isOpen={isMobileMenuOpen}
+								onClose={closeMobileMenu}
+								onCreatePlaylist={openCreatePlaylist}
+							/>
+						</Suspense>
+					)}
 				</>
 			)}
 
 			<FullscreenPlayer isMobile={isMobile} />
 
-			<TrackActionMenu />
+			<TrackActionMenuHost />
 
-			<TrackUploadModal />
+			<TrackUploadModalHost />
 
 			<QueueNoticeToast />
 
-			<PlaylistEditModal
-				isOpen={isCreatePlaylistOpen}
-				mode="create"
-				onSave={(payload) => {
-					const created = createPlaylist(payload);
-					navigate(`/playlist/${created.id}`);
-				}}
-				onClose={() => setIsCreatePlaylistOpen(false)}
-			/>
+			{isCreatePlaylistOpen && (
+				<Suspense fallback={null}>
+					<PlaylistEditModal
+						isOpen={isCreatePlaylistOpen}
+						mode="create"
+						onSave={(payload) => {
+							const created = createPlaylist(payload);
+							navigate(`/playlist/${created.id}`);
+						}}
+						onClose={closeCreatePlaylist}
+					/>
+				</Suspense>
+			)}
 		</>
 	);
 }

@@ -3,7 +3,7 @@
 // Для пользовательских плейлистов поддерживает редактирование обложки, названия,
 // описания, состава/порядка треков и удаление через `PlaylistEditModal`.
 // ============================================================================
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
@@ -13,13 +13,16 @@ import {
 	usePlaybackState,
 	usePlayerActions,
 } from "../../../context/playerContexts.js";
-import PlaylistEditModal from "../../playlist/playlist-edit-modal/PlaylistEditModal.jsx";
 import ArtistLinks from "../../shared/artist-links/ArtistLinks.jsx";
 import CollectionActions from "../../shared/collection-actions/CollectionActions.jsx";
 import CollectionCover from "../../shared/collection-cover/CollectionCover.jsx";
 import { CameraIcon } from "../../shared/icons/Icons.jsx";
 import TrackList from "../../shared/track-list/TrackList.jsx";
 import "./PlaylistPage.css";
+
+const PlaylistEditModal = lazy(() =>
+	import("../../playlist/playlist-edit-modal/PlaylistEditModal.jsx"),
+);
 
 /** Группирует треки многодискового альбома по `disc_no` в порядке возрастания */
 function groupTracksByDisc(tracks, hasMultipleDiscs) {
@@ -155,18 +158,20 @@ function PlaylistPage({ kind = "playlist" }) {
 				))
 			)}
 
-			{isEditablePlaylist && (
-				<PlaylistEditModal
-					isOpen={isEditing}
-					mode="edit"
-					playlist={collection}
-					onSave={(payload) => updatePlaylist(collection.id, payload)}
-					onDelete={() => {
-						deletePlaylist(collection.id);
-						navigate("/library");
-					}}
-					onClose={() => setIsEditing(false)}
-				/>
+			{isEditablePlaylist && isEditing && (
+				<Suspense fallback={null}>
+					<PlaylistEditModal
+						isOpen={isEditing}
+						mode="edit"
+						playlist={collection}
+						onSave={(payload) => updatePlaylist(collection.id, payload)}
+						onDelete={() => {
+							deletePlaylist(collection.id);
+							navigate("/library");
+						}}
+						onClose={() => setIsEditing(false)}
+					/>
+				</Suspense>
 			)}
 		</div>
 	);

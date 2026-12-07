@@ -3,7 +3,7 @@
 // Инкапсулирует подписку на активный трек, лайки и длительности,
 // избавляя страницы каталога от лишних ререндеров и повторяющегося маппинга.
 // ============================================================================
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
 	useLibraryState,
 	usePlaybackState,
@@ -22,7 +22,7 @@ import TrackRow from "../track-row/TrackRow.jsx";
  * @param {boolean} [props.showCover] - Явно управляет показом обложки трека (по умолчанию `!useTrackNumber`)
  * @param {string} [props.ariaLabel] - Доступная подпись списка
  */
-function TrackList({
+const TrackList = memo(function TrackList({
 	tracks,
 	queueTracks,
 	embedded = true,
@@ -72,6 +72,6 @@ function TrackList({
 			})}
 		</ul>
 	);
-}
+});
 
 export default TrackList;

@@ -36,6 +36,7 @@ import {
 	PlayerActionsContext,
 	PlayerTimeContext,
 	PlayerUiStateContext,
+	PlayerVolumeContext,
 } from "./playerContexts.js";
 import {
 	appendToQueue,
@@ -70,8 +71,19 @@ const RESTART_THRESHOLD_MS = 3000; // После 3 секунд кнопка «�
 const SESSION_SAVE_INTERVAL_MS = 3500;
 const RECENT_RECORD_DELAY_MS = 1500;
 const DEFAULT_VOLUME = 0.8;
+const VOLUME_SAVE_DEBOUNCE_MS = 220;
 const DEFAULT_LIKED_IDS = MOCK_TRACKS.slice(0, 1).map((track) => track.id);
 const REPEAT_CYCLE = { off: "all", all: "one", one: "off" };
+
+/** Планирует фоновую задачу на период простоя браузера с безопасным фолбэком на setTimeout */
+function scheduleIdleTask(task, timeoutMs = 400) {
+	if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+		const id = window.requestIdleCallback(task, { timeout: timeoutMs });
+		return () => window.cancelIdleCallback?.(id);
+	}
+	const timer = setTimeout(task, Math.min(timeoutMs, 200));
+	return () => clearTimeout(timer);
+}
 
 export function PlayerProvider({ children }) {
 	const [initialSession] = useState(() => {
@@ -158,6 +170,7 @@ export function PlayerProvider({ children }) {
 	const isShuffleRef = useRef(isShuffle);
 	const repeatModeRef = useRef(repeatMode);
 	const crossfadeSecRef = useRef(crossfadeSec);
+	const volumeRef = useRef(volume);
 	const missingLocalAudioIdsRef = useRef(missingLocalAudioIds);
 	const currentTimeRef = useRef(initialSession.positionMs);
 	const durationRef = useRef(0);
@@ -184,6 +197,17 @@ export function PlayerProvider({ children }) {
 		};
 	}, [coverUrl, fallbackAccent]);
 
+	const nextCoverUrl = nextQueueTrack?.cover?.small_url ?? null;
+	const nextFallbackAccent = nextQueueTrack?.accent || DEFAULT_ACCENT;
+
+	// В фоне прогреваем ambient-текстуру следующего трека, чтобы смена трека происходила мгновенно
+	useEffect(() => {
+		if (!nextCoverUrl || nextCoverUrl === coverUrl) return undefined;
+		return scheduleIdleTask(() => {
+			void loadCoverAppearance(nextCoverUrl, nextFallbackAccent);
+		}, 900);
+	}, [nextCoverUrl, nextFallbackAccent, coverUrl]);
+
 	useEffect(() => {
 		writeStorageJson(LIKED_STORAGE_KEY, likedIds);
 	}, [likedIds]);
@@ -192,6 +216,19 @@ export function PlayerProvider({ children }) {
 		writeStoredRecentIds(recentlyPlayedIds);
 	}, [recentlyPlayedIds]);
 
+	// Сохраняем громкость с дебаунсом, чтобы перетаскивание слайдера не блокировало main thread записью в localStorage
+	const isVolumeFirstRunRef = useRef(true);
+	useEffect(() => {
+		if (isVolumeFirstRunRef.current) {
+			isVolumeFirstRunRef.current = false;
+			return undefined;
+		}
+		const timer = setTimeout(() => {
+			writeStorageValue(VOLUME_STORAGE_KEY, volume);
+		}, VOLUME_SAVE_DEBOUNCE_MS);
+		return () => clearTimeout(timer);
+	}, [volume]);
+
 	useEffect(() => {
 		const refreshLyrics = () => {
 			setLyricsByTrack(
@@ -199,8 +236,13 @@ export function PlayerProvider({ children }) {
 			);
 		};
 		const unsubscribe = subscribeLyricsChanges(refreshLyrics);
-		void probeTempLyricsForTracks(MOCK_TRACKS);
-		return unsubscribe;
+		const cancelIdleProbe = scheduleIdleTask(() => {
+			void probeTempLyricsForTracks(MOCK_TRACKS);
+		}, 350);
+		return () => {
+			cancelIdleProbe();
+			unsubscribe();
+		};
 	}, []);
 
 	const handleDurationDetected = useCallback((trackId, detectedMs) => {
@@ -542,6 +584,7 @@ export function PlayerProvider({ children }) {
 		isShuffleRef.current = isShuffle;
 		repeatModeRef.current = repeatMode;
 		crossfadeSecRef.current = crossfadeSec;
+		volumeRef.current = volume;
 		missingLocalAudioIdsRef.current = missingLocalAudioIds;
 		currentTimeRef.current = currentTimeMs;
 		durationRef.current = durationMs;
@@ -572,14 +615,17 @@ export function PlayerProvider({ children }) {
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;
-		const onPageHide = () => persistSessionNow();
-		const onVisibilityChange = () => {
-			if (document.hidden) persistSessionNow();
+		const flushAll = () => {
+			persistSessionNow();
+			writeStorageValue(VOLUME_STORAGE_KEY, volumeRef.current);
 		};
-		window.addEventListener("pagehide", onPageHide);
+		const onVisibilityChange = () => {
+			if (document.hidden) flushAll();
+		};
+		window.addEventListener("pagehide", flushAll);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 		return () => {
-			window.removeEventListener("pagehide", onPageHide);
+			window.removeEventListener("pagehide", flushAll);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 		};
 	}, [persistSessionNow]);
@@ -613,7 +659,6 @@ export function PlayerProvider({ children }) {
 		const clamped = clampUnit(value);
 		setVolumeState(clamped);
 		if (clamped > 0) setIsMuted(false);
-		writeStorageValue(VOLUME_STORAGE_KEY, clamped);
 	}, []);
 
 	const toggleMute = useCallback(() => {
@@ -790,8 +835,6 @@ export function PlayerProvider({ children }) {
 			isShuffle,
 			repeatMode,
 			crossfadeSec,
-			volume,
-			isMuted,
 			durationOverrides,
 		}),
 		[
@@ -802,10 +845,13 @@ export function PlayerProvider({ children }) {
 			isShuffle,
 			repeatMode,
 			crossfadeSec,
-			volume,
-			isMuted,
 			durationOverrides,
 		],
+	);
+
+	const volumeStateValue = useMemo(
+		() => ({ volume, isMuted }),
+		[volume, isMuted],
 	);
 
 	const uiStateValue = useMemo(
@@ -926,11 +972,13 @@ export function PlayerProvider({ children }) {
 		<PlayerActionsContext.Provider value={actionsValue}>
 			<LibraryStateContext.Provider value={libraryStateValue}>
 				<PlaybackStateContext.Provider value={playbackStateValue}>
-					<PlayerUiStateContext.Provider value={uiStateValue}>
-						<PlayerTimeContext.Provider value={timeValue}>
-							{children}
-						</PlayerTimeContext.Provider>
-					</PlayerUiStateContext.Provider>
+					<PlayerVolumeContext.Provider value={volumeStateValue}>
+						<PlayerUiStateContext.Provider value={uiStateValue}>
+							<PlayerTimeContext.Provider value={timeValue}>
+								{children}
+							</PlayerTimeContext.Provider>
+						</PlayerUiStateContext.Provider>
+					</PlayerVolumeContext.Provider>
 				</PlaybackStateContext.Provider>
 			</LibraryStateContext.Provider>
 		</PlayerActionsContext.Provider>

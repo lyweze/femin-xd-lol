@@ -2,12 +2,14 @@
 // Парящая стеклянная капсула нижнего плеера (`FloatingPlayer`)
 // Адаптивна: 3-колоночная на десктопе и эргономичный мини-плеер на мобильных
 // ============================================================================
+import { memo } from "react";
 import {
 	useLibraryState,
 	usePlaybackState,
 	usePlayerActions,
 	usePlayerTime,
 	usePlayerUiState,
+	useVolumeState,
 } from "../../../context/playerContexts.js";
 import { handleCoverError } from "../../../utils/cover.js";
 import { formatArtistNames } from "../../../utils/format.js";
@@ -42,6 +44,25 @@ function MobileMiniProgress() {
 	);
 }
 
+/**
+ * Изолированный регулятор громкости нижней капсулы (подписан только на `useVolumeState`,
+ * чтобы драг ползунка не перерисовывал весь плеер и списки треков).
+ */
+function FloatingVolume() {
+	const { volume, isMuted } = useVolumeState();
+	const { setVolume, toggleMute } = usePlayerActions();
+	return (
+		<VolumeControl
+			volume={volume}
+			isMuted={isMuted}
+			onToggleMute={toggleMute}
+			onChangeVolume={setVolume}
+			containerClassName="player-volume"
+			buttonClassName="player-icon-btn"
+		/>
+	);
+}
+
 /** Мобильная раскладка мини-плеера: зона обложки открывает экран трека + Lyrics (если есть), Play/Pause и Next */
 function MobileFloatingBar({
 	currentTrack,
@@ -68,6 +89,7 @@ function MobileFloatingBar({
 								className="player-cover"
 								src={currentTrack.cover.small_url}
 								alt=""
+								decoding="async"
 								draggable={false}
 								onError={(e) => handleCoverError(e, currentTrack.cover, "small")}
 							/>
@@ -126,12 +148,8 @@ function DesktopFloatingBar({
 	hasLyrics,
 	isFullscreenOpen,
 	isQueueActive,
-	volume,
-	isMuted,
 	onOpenFullscreen,
 	onToggleLike,
-	onSetVolume,
-	onToggleMute,
 }) {
 	return (
 		<div className={`player-wrapper ${isFullscreenOpen ? "is-hidden" : ""}`}>
@@ -151,6 +169,7 @@ function DesktopFloatingBar({
 								className="player-cover"
 								src={currentTrack.cover.small_url}
 								alt={currentTrack.title}
+								decoding="async"
 								draggable={false}
 								onError={(e) => handleCoverError(e, currentTrack.cover, "small")}
 							/>
@@ -218,32 +237,18 @@ function DesktopFloatingBar({
 						<QueueIcon />
 					</button>
 
-					<VolumeControl
-						volume={volume}
-						isMuted={isMuted}
-						onToggleMute={onToggleMute}
-						onChangeVolume={onSetVolume}
-						containerClassName="player-volume"
-						buttonClassName="player-icon-btn"
-					/>
+					<FloatingVolume />
 				</div>
 			</section>
 		</div>
 	);
 }
 
-function FloatingPlayer({ isMobile = false }) {
+const FloatingPlayer = memo(function FloatingPlayer({ isMobile = false }) {
 	const { likedIds, lyricsByTrack } = useLibraryState();
-	const { currentTrack, isPlaying, volume, isMuted } = usePlaybackState();
+	const { currentTrack, isPlaying } = usePlaybackState();
 	const { isFullscreenOpen, fullscreenPane } = usePlayerUiState();
-	const {
-		toggleLike,
-		togglePlay,
-		nextTrack,
-		openFullscreen,
-		setVolume,
-		toggleMute,
-	} = usePlayerActions();
+	const { toggleLike, togglePlay, nextTrack, openFullscreen } = usePlayerActions();
 
 	if (!currentTrack) return null;
 
@@ -271,14 +276,10 @@ function FloatingPlayer({ isMobile = false }) {
 			hasLyrics={hasLyrics}
 			isFullscreenOpen={isFullscreenOpen}
 			isQueueActive={isFullscreenOpen && fullscreenPane === "queue"}
-			volume={volume}
-			isMuted={isMuted}
 			onOpenFullscreen={openFullscreen}
 			onToggleLike={toggleLike}
-			onSetVolume={setVolume}
-			onToggleMute={toggleMute}
 		/>
 	);
-}
+});
 
 export default FloatingPlayer;

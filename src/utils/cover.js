@@ -8,8 +8,8 @@ export const DEFAULT_ACCENT = "#c56b4e";
 
 const MATTE_GRAY_RGB = { r: 138, g: 134, b: 126 }; // Тёплый серый #8A867E для приглушения кричащих цветов
 const MATTE_MIX_RATIO = 0.22;
-const AMBIENT_SIZE = 64; // Размер пре-размытой текстуры фона (64x64 растягивается GPU бесплатно)
-const BLUR_RADIUS = 6;
+const AMBIENT_SIZE = 48; // Размер пре-размытой текстуры фона (48x48 растягивается GPU бесплатно)
+const BLUR_RADIUS = 5;
 const BLUR_PASSES = 3; // 3 прохода box-blur математически близки к гауссовому размытию
 const MAX_CACHE_ENTRIES = 24;
 
@@ -24,6 +24,24 @@ const BAYER_4X4 = [
 const appearanceCache = new Map();
 const pendingCache = new Map();
 let lastAppliedAccent = null;
+
+// Переиспользуемые буферы и offscreen-холст, чтобы смена треков не создавала лишнюю нагрузку на GC
+const AMBIENT_RGB_LEN = AMBIENT_SIZE * AMBIENT_SIZE * 3;
+const blurBufA = new Float32Array(AMBIENT_RGB_LEN);
+const blurBufB = new Float32Array(AMBIENT_RGB_LEN);
+let scratchCanvas = null;
+let scratchCtx = null;
+
+function getScratchAmbientContext() {
+	if (typeof document === "undefined") return null;
+	if (!scratchCanvas) {
+		scratchCanvas = document.createElement("canvas");
+		scratchCanvas.width = AMBIENT_SIZE;
+		scratchCanvas.height = AMBIENT_SIZE;
+		scratchCtx = scratchCanvas.getContext("2d", { willReadFrequently: true });
+	}
+	return scratchCtx ? { canvas: scratchCanvas, ctx: scratchCtx } : null;
+}
 
 function clampByte(value) {
 	return Math.round(clamp(value, 0, 255));
@@ -85,43 +103,94 @@ function applyMatteClamping(r, g, b) {
 }
 
 /**
- * Один проход 1D box-blur по квадратному RGB-буферу (горизонтальный или вертикальный).
+ * Один проход 1D box-blur по квадратному RGB-буферу со скользящим окном за O(size²).
  */
 function runBoxBlurPass(src, dst, size, isHorizontal) {
-	const windowSize = BLUR_RADIUS * 2 + 1;
+	const r = BLUR_RADIUS;
+	const invWindow = 1 / (r * 2 + 1);
+	const last = size - 1;
 
-	for (let y = 0; y < size; y += 1) {
-		for (let x = 0; x < size; x += 1) {
+	if (isHorizontal) {
+		for (let y = 0; y < size; y += 1) {
+			const rowOffset = y * size;
 			let sumR = 0;
 			let sumG = 0;
 			let sumB = 0;
 
-			for (let k = -BLUR_RADIUS; k <= BLUR_RADIUS; k += 1) {
-				const sx = isHorizontal ? Math.max(0, Math.min(size - 1, x + k)) : x;
-				const sy = isHorizontal ? y : Math.max(0, Math.min(size - 1, y + k));
-				const srcIdx = (sy * size + sx) * 3;
-				sumR += src[srcIdx];
-				sumG += src[srcIdx + 1];
-				sumB += src[srcIdx + 2];
+			for (let k = -r; k <= r; k += 1) {
+				const sx = k < 0 ? 0 : k > last ? last : k;
+				const idx = (rowOffset + sx) * 3;
+				sumR += src[idx];
+				sumG += src[idx + 1];
+				sumB += src[idx + 2];
 			}
 
-			const outIdx = (y * size + x) * 3;
-			dst[outIdx] = sumR / windowSize;
-			dst[outIdx + 1] = sumG / windowSize;
-			dst[outIdx + 2] = sumB / windowSize;
+			let outIdx = rowOffset * 3;
+			dst[outIdx] = sumR * invWindow;
+			dst[outIdx + 1] = sumG * invWindow;
+			dst[outIdx + 2] = sumB * invWindow;
+
+			for (let x = 1; x < size; x += 1) {
+				const left = x - r - 1;
+				const right = x + r;
+				const leftIdx = (rowOffset + (left < 0 ? 0 : left)) * 3;
+				const rightIdx = (rowOffset + (right > last ? last : right)) * 3;
+				sumR += src[rightIdx] - src[leftIdx];
+				sumG += src[rightIdx + 1] - src[leftIdx + 1];
+				sumB += src[rightIdx + 2] - src[leftIdx + 2];
+
+				outIdx = (rowOffset + x) * 3;
+				dst[outIdx] = sumR * invWindow;
+				dst[outIdx + 1] = sumG * invWindow;
+				dst[outIdx + 2] = sumB * invWindow;
+			}
+		}
+		return;
+	}
+
+	for (let x = 0; x < size; x += 1) {
+		let sumR = 0;
+		let sumG = 0;
+		let sumB = 0;
+
+		for (let k = -r; k <= r; k += 1) {
+			const sy = k < 0 ? 0 : k > last ? last : k;
+			const idx = (sy * size + x) * 3;
+			sumR += src[idx];
+			sumG += src[idx + 1];
+			sumB += src[idx + 2];
+		}
+
+		let outIdx = x * 3;
+		dst[outIdx] = sumR * invWindow;
+		dst[outIdx + 1] = sumG * invWindow;
+		dst[outIdx + 2] = sumB * invWindow;
+
+		for (let y = 1; y < size; y += 1) {
+			const top = y - r - 1;
+			const bot = y + r;
+			const topIdx = ((top < 0 ? 0 : top) * size + x) * 3;
+			const botIdx = ((bot > last ? last : bot) * size + x) * 3;
+			sumR += src[botIdx] - src[topIdx];
+			sumG += src[botIdx + 1] - src[topIdx + 1];
+			sumB += src[botIdx + 2] - src[topIdx + 2];
+
+			outIdx = (y * size + x) * 3;
+			dst[outIdx] = sumR * invWindow;
+			dst[outIdx + 1] = sumG * invWindow;
+			dst[outIdx + 2] = sumB * invWindow;
 		}
 	}
 }
 
 /**
- * За один проход по уменьшенной обложке 64×64:
+ * За один проход по уменьшенной обложке 48×48:
  * 1) вычисляет доминирующий матовый акцент с весом по насыщенности пикселей;
  * 2) формирует пре-размытую текстуру с дизерингом вместо тяжёлого CSS `filter: blur(78px)`.
  */
 function buildAmbientFromPixels(srcData, size) {
-	const total = size * size;
-	const bufA = new Float32Array(total * 3);
-	const bufB = new Float32Array(total * 3);
+	const bufA = blurBufA;
+	const bufB = blurBufB;
 
 	let rSum = 0;
 	let gSum = 0;
@@ -167,11 +236,12 @@ function buildAmbientFromPixels(srcData, size) {
 
 	// Переносим результат обратно в RGBA ImageData с микро-дизерингом
 	for (let y = 0; y < size; y += 1) {
+		const bayerRow = (y & 3) * 4;
 		for (let x = 0; x < size; x += 1) {
 			const px = y * size + x;
 			const p3 = px * 3;
 			const p4 = px * 4;
-			const dither = BAYER_4X4[(y & 3) * 4 + (x & 3)] * 0.25;
+			const dither = BAYER_4X4[bayerRow + (x & 3)] * 0.25;
 			srcData[p4] = clampByte(bufA[p3] + dither);
 			srcData[p4 + 1] = clampByte(bufA[p3 + 1] + dither);
 			srcData[p4 + 2] = clampByte(bufA[p3 + 2] + dither);
@@ -183,7 +253,9 @@ function buildAmbientFromPixels(srcData, size) {
 }
 
 function storeInCache(key, value) {
-	if (appearanceCache.size >= MAX_CACHE_ENTRIES) {
+	if (appearanceCache.has(key)) {
+		appearanceCache.delete(key);
+	} else if (appearanceCache.size >= MAX_CACHE_ENTRIES) {
 		const oldestKey = appearanceCache.keys().next().value;
 		appearanceCache.delete(oldestKey);
 	}
@@ -203,7 +275,13 @@ function makeFallbackAppearance(fallbackAccent) {
  * Возвращает заранее вычисленный внешний вид обложки из LRU-кэша (или `null`).
  */
 export function getCachedCoverAppearance(coverUrl) {
-	return coverUrl ? (appearanceCache.get(coverUrl) ?? null) : null;
+	if (!coverUrl) return null;
+	const cached = appearanceCache.get(coverUrl);
+	if (!cached) return null;
+	// Обновляем позицию записи для честного LRU-вытеснения
+	appearanceCache.delete(coverUrl);
+	appearanceCache.set(coverUrl, cached);
+	return cached;
 }
 
 /**
@@ -235,7 +313,7 @@ export function loadCoverAppearance(coverUrl, fallbackAccent = DEFAULT_ACCENT) {
 		return Promise.resolve(fallback);
 	}
 
-	const cached = appearanceCache.get(coverUrl);
+	const cached = getCachedCoverAppearance(coverUrl);
 	if (cached) {
 		return Promise.resolve(cached);
 	}
@@ -253,15 +331,14 @@ export function loadCoverAppearance(coverUrl, fallbackAccent = DEFAULT_ACCENT) {
 
 		img.onload = async () => {
 			try {
-				const canvas = document.createElement("canvas");
-				canvas.width = AMBIENT_SIZE;
-				canvas.height = AMBIENT_SIZE;
-				const ctx = canvas.getContext("2d", { willReadFrequently: true });
-				if (!ctx) {
+				const scratch = getScratchAmbientContext();
+				if (!scratch) {
 					resolve(fallback);
 					return;
 				}
 
+				const { canvas, ctx } = scratch;
+				ctx.clearRect(0, 0, AMBIENT_SIZE, AMBIENT_SIZE);
 				ctx.drawImage(img, 0, 0, AMBIENT_SIZE, AMBIENT_SIZE);
 				const imageData = ctx.getImageData(0, 0, AMBIENT_SIZE, AMBIENT_SIZE);
 				const computedAccent = buildAmbientFromPixels(imageData.data, AMBIENT_SIZE);

@@ -1,7 +1,7 @@
 // ============================================================================
 // Боковая панель навигации и плейлистов (`Sidebar` для десктопа и планшетов)
 // ============================================================================
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../../context/authContext.js";
 import { useLibraryState } from "../../../context/playerContexts.js";
@@ -15,7 +15,7 @@ const MAIN_NAV_ITEMS = [
 	{ to: "/library", label: "Library" },
 ];
 
-function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
+const Sidebar = memo(function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
 	const { user, isAdmin, openAccountModal } = useAuth();
 	const { likedIds, playlists, catalogTracks } = useLibraryState();
 
@@ -145,6 +145,6 @@ function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
 			</button>
 		</aside>
 	);
-}
+});
 
 export default Sidebar;

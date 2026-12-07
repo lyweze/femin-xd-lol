@@ -23,6 +23,7 @@ const ArtistCard = memo(function ArtistCard({ artist, fluid = false }) {
 						src={artist.avatar.medium_url}
 						alt={artist.name}
 						loading="lazy"
+						decoding="async"
 						draggable={false}
 						onError={(e) => handleCoverError(e, artist.avatar, "medium")}
 					/>

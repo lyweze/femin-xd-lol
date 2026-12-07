@@ -1,29 +1,94 @@
 // ============================================================================
 // Панель синхронизированных/статичных текстов внутри FullscreenPlayer
-// Изолирована по подписке `usePlayerTime()`, уважает ручную прокрутку пользователя
+// Изолирована по подписке `usePlayerTime()`, использует бинарный поиск O(log N)
+// и мемоизацию списка строк (не перерисовывает DOM на тиках без смены строки).
 // ============================================================================
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePlayerTime } from "../../../context/playerContexts.js";
 
 // Пауза автоскролла после ручного пролистывания текста (3.5 секунды)
 const MANUAL_SCROLL_COOLDOWN_MS = 3500;
+// Порог вертикального сдвига пальца (px), после которого касание считается пролистыванием текста
+const TOUCH_SCROLL_THRESHOLD_PX = 10;
 // Отступ активной строки от верхнего края скролл-контейнера (ниже зоны верхнего фейда)
 const ACTIVE_LINE_TOP_OFFSET_PX = 24;
 
-/** Находит индекс активной строки по текущему времени воспроизведения с учётом offset_ms */
+/** Находит индекс активной строки бинарным поиском за O(log N) с учётом offset_ms */
 function findActiveLineIndex(activeLyrics, currentTimeMs) {
-	if (!activeLyrics?.synced || !activeLyrics.lines?.length) return -1;
+	const lines = activeLyrics?.lines;
+	if (!activeLyrics?.synced || !lines?.length) return -1;
 	const adjustedMs = currentTimeMs + (activeLyrics.offset_ms || 0);
+	let low = 0;
+	let high = lines.length - 1;
 	let found = -1;
-	for (let i = 0; i < activeLyrics.lines.length; i += 1) {
-		if (adjustedMs >= activeLyrics.lines[i].start_ms) {
-			found = i;
+
+	while (low <= high) {
+		const mid = (low + high) >>> 1;
+		if (adjustedMs >= lines[mid].start_ms) {
+			found = mid;
+			low = mid + 1;
 		} else {
-			break;
+			high = mid - 1;
 		}
 	}
 	return found;
 }
+
+/**
+ * Мемоизированный список строк текста.
+ * Для обычных LRC-текстов `activeWordTimeMs === null`, поэтому список ререндерится
+ * только в момент смены `activeLineIndex`, а не 4 раза в секунду на тиках аудио.
+ */
+const LyricsLinesList = memo(function LyricsLinesList({
+	activeLyrics,
+	activeLineIndex,
+	activeWordTimeMs,
+	activeLineRef,
+	onSeekLine,
+}) {
+	const isSynced = Boolean(activeLyrics.synced);
+	return activeLyrics.lines.map((line, idx) => {
+		const isActive = isSynced && idx === activeLineIndex;
+		const isPassed = isSynced && idx < activeLineIndex;
+		const hasWords = Array.isArray(line.words) && line.words.length > 0;
+
+		return (
+			<p
+				key={`${activeLyrics.language}-${idx}`}
+				ref={isActive ? activeLineRef : undefined}
+				className={`fs-lyrics-line ${!isSynced ? "is-static" : ""} ${isActive ? "is-active" : ""} ${isPassed ? "is-passed" : ""}`}
+				role={isSynced ? "button" : undefined}
+				tabIndex={isSynced ? 0 : undefined}
+				onClick={isSynced ? () => onSeekLine(line.start_ms) : undefined}
+				onKeyDown={
+					isSynced
+						? (e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									onSeekLine(line.start_ms);
+								}
+							}
+						: undefined
+				}
+			>
+				{hasWords
+					? line.words.map((word, wIdx) => {
+							const wordActive =
+								isActive &&
+								activeWordTimeMs !== null &&
+								activeWordTimeMs >= word.start_ms &&
+								activeWordTimeMs <= word.end_ms;
+							return (
+								<span key={wIdx} className={wordActive ? "is-word-active" : ""}>
+									{word.text}{" "}
+								</span>
+							);
+						})
+					: line.text}
+			</p>
+		);
+	});
+});
 
 function FullscreenLyricsPane({
 	lyricsItems,
@@ -31,11 +96,37 @@ function FullscreenLyricsPane({
 	onSelectLang,
 	isFullscreenOpen,
 	onSeekToMs,
+	onBrowsingChange,
 }) {
 	const { currentTimeMs } = usePlayerTime();
 	const scrollContainerRef = useRef(null);
 	const activeLineRef = useRef(null);
 	const manualScrollUntilRef = useRef(0);
+	const touchStartYRef = useRef(null);
+	const browsingTimerRef = useRef(null);
+	const onBrowsingChangeRef = useRef(onBrowsingChange);
+
+	useEffect(() => {
+		onBrowsingChangeRef.current = onBrowsingChange;
+	});
+
+	useEffect(() => {
+		return () => {
+			clearTimeout(browsingTimerRef.current);
+			onBrowsingChangeRef.current?.(false);
+		};
+	}, []);
+
+	const hasWordSync = useMemo(
+		() =>
+			Boolean(
+				activeLyrics?.synced &&
+					activeLyrics.lines?.some(
+						(line) => Array.isArray(line.words) && line.words.length > 0,
+					),
+			),
+		[activeLyrics],
+	);
 
 	const activeLineIndex = useMemo(
 		() => findActiveLineIndex(activeLyrics, currentTimeMs),
@@ -65,11 +156,55 @@ function FullscreenLyricsPane({
 		});
 	}, [activeLineIndex, activeLyrics, isFullscreenOpen]);
 
-	const handleManualScrollIntent = () => {
+	const triggerManualBrowsing = () => {
+		const container = scrollContainerRef.current;
+		if (
+			container &&
+			!browsingTimerRef.current &&
+			container.scrollHeight <= container.clientHeight + 2
+		) {
+			return;
+		}
 		manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
+		onBrowsingChange?.(true);
+		clearTimeout(browsingTimerRef.current);
+		browsingTimerRef.current = setTimeout(() => {
+			browsingTimerRef.current = null;
+			onBrowsingChangeRef.current?.(false);
+		}, MANUAL_SCROLL_COOLDOWN_MS);
 	};
 
-	const adjustedMs = currentTimeMs + (activeLyrics.offset_ms || 0);
+	const handleTouchStart = (e) => {
+		touchStartYRef.current = e.touches[0]?.clientY ?? null;
+	};
+
+	const handleTouchMove = (e) => {
+		if (touchStartYRef.current === null) return;
+		const y = e.touches[0]?.clientY;
+		if (typeof y === "number" && Math.abs(y - touchStartYRef.current) > TOUCH_SCROLL_THRESHOLD_PX) {
+			triggerManualBrowsing();
+		}
+	};
+
+	const handleTouchEnd = () => {
+		touchStartYRef.current = null;
+	};
+
+	const handleSeekLine = useCallback(
+		(startMs) => {
+			if (!activeLyrics?.synced) return;
+			clearTimeout(browsingTimerRef.current);
+			browsingTimerRef.current = null;
+			manualScrollUntilRef.current = 0;
+			onBrowsingChangeRef.current?.(false);
+			onSeekToMs(Math.max(0, startMs - (activeLyrics.offset_ms || 0)));
+		},
+		[activeLyrics, onSeekToMs],
+	);
+
+	const activeWordTimeMs = hasWordSync
+		? currentTimeMs + (activeLyrics.offset_ms || 0)
+		: null;
 
 	return (
 		<section className="fs-lyrics-pane" aria-label="Track lyrics">
@@ -96,58 +231,19 @@ function FullscreenLyricsPane({
 			<div
 				ref={scrollContainerRef}
 				className="fs-lyrics-scroll"
-				onWheel={handleManualScrollIntent}
-				onTouchStart={handleManualScrollIntent}
+				onWheel={triggerManualBrowsing}
+				onTouchStart={handleTouchStart}
+				onTouchMove={handleTouchMove}
+				onTouchEnd={handleTouchEnd}
+				onTouchCancel={handleTouchEnd}
 			>
-				{activeLyrics.lines.map((line, idx) => {
-					const isActive = activeLyrics.synced && idx === activeLineIndex;
-					const isPassed = activeLyrics.synced && idx < activeLineIndex;
-					const handleSeekLine = () => {
-						if (!activeLyrics.synced) return;
-						manualScrollUntilRef.current = 0;
-						onSeekToMs(
-							Math.max(0, line.start_ms - (activeLyrics.offset_ms || 0)),
-						);
-					};
-
-					return (
-						<p
-							key={`${activeLyrics.language}-${idx}`}
-							ref={isActive ? activeLineRef : undefined}
-							className={`fs-lyrics-line ${!activeLyrics.synced ? "is-static" : ""} ${isActive ? "is-active" : ""} ${isPassed ? "is-passed" : ""}`}
-							role={activeLyrics.synced ? "button" : undefined}
-							tabIndex={activeLyrics.synced ? 0 : undefined}
-							onClick={activeLyrics.synced ? handleSeekLine : undefined}
-							onKeyDown={
-								activeLyrics.synced
-									? (e) => {
-											if (e.key === "Enter" || e.key === " ") {
-												e.preventDefault();
-												handleSeekLine();
-											}
-										}
-									: undefined
-							}
-						>
-							{Array.isArray(line.words) && line.words.length > 0
-								? line.words.map((word, wIdx) => {
-										const wordActive =
-											isActive &&
-											adjustedMs >= word.start_ms &&
-											adjustedMs <= word.end_ms;
-										return (
-											<span
-												key={wIdx}
-												className={wordActive ? "is-word-active" : ""}
-											>
-												{word.text}{" "}
-											</span>
-										);
-									})
-								: line.text}
-						</p>
-					);
-				})}
+				<LyricsLinesList
+					activeLyrics={activeLyrics}
+					activeLineIndex={activeLineIndex}
+					activeWordTimeMs={activeWordTimeMs}
+					activeLineRef={activeLineRef}
+					onSeekLine={handleSeekLine}
+				/>
 			</div>
 		</section>
 	);

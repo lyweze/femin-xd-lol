@@ -1,10 +1,11 @@
 // ============================================================================
 // Адаптивный ambient-фон главного окна под обложку текущего трека (`AmbientBg`)
 // ============================================================================
+import { memo } from "react";
 import { usePlaybackState } from "../../../context/playerContexts.js";
 import AmbientBackdrop from "../../shared/ambient-backdrop/AmbientBackdrop.jsx";
 
-function AmbientBg() {
+const AmbientBg = memo(function AmbientBg() {
 	const { currentTrack } = usePlaybackState();
 
 	return (
@@ -14,6 +15,6 @@ function AmbientBg() {
 			variant="main"
 		/>
 	);
-}
+});
 
 export default AmbientBg;

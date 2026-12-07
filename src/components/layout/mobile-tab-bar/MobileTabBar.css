@@ -40,13 +40,13 @@
 	box-sizing: border-box;
 
 	border-radius: 29px;
-	border: 1px solid rgba(255, 255, 255, 0.08);
-	background-color: var(--surface-player);
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	background-color: var(--surface-tabbar);
 	-webkit-backdrop-filter: var(--blur-player);
 	backdrop-filter: var(--blur-player);
 	box-shadow:
-		0 12px 32px rgba(0, 0, 0, 0.42),
-		inset 0 1px 0 rgba(255, 255, 255, 0.06);
+		0 12px 32px rgba(0, 0, 0, 0.36),
+		inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
 	> .mobile-tab-item {
 		display: flex;
@@ -58,7 +58,7 @@
 		border: none;
 		border-radius: 22px;
 		background: transparent;
-		color: var(--text-secondary);
+		color: rgba(236, 233, 226, 0.72);
 		font-family: var(--font-ui);
 		font-size: 10px;
 		font-weight: 500;

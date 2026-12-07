@@ -6,7 +6,7 @@
 // ============================================================================
 import { MOCK_LYRICS } from "./mockData.js";
 import { parseLrcDocument } from "../utils/lrc.js";
-import { readStorageJson, writeStorageJson } from "../utils/storage.js";
+import { writeStorageJson } from "../utils/storage.js";
 
 export const LYRICS_STORAGE_KEY = "matte_obsidian_track_lyrics";
 
@@ -14,8 +14,16 @@ const tempLyricsCache = new Map(); // trackId -> AdminLyrics[] | null
 const pendingTempProbes = new Map();
 const listeners = new Set();
 
+// Кэш разобранной карты из localStorage (сверяется по сырой строке, чтобы не делать лишний JSON.parse)
+let cachedOverridesRaw;
+let cachedOverridesMap = {};
+
 function cloneList(list) {
-	return JSON.parse(JSON.stringify(list ?? []));
+	const value = list ?? [];
+	if (typeof structuredClone === "function") {
+		return structuredClone(value);
+	}
+	return JSON.parse(JSON.stringify(value));
 }
 
 function isValidLyricsStore(value) {
@@ -24,11 +32,33 @@ function isValidLyricsStore(value) {
 
 /** Читает карту пользовательских правок из localStorage (`{ [trackId]: AdminLyrics[] }`) */
 function readStoredOverridesMap() {
-	return readStorageJson(LYRICS_STORAGE_KEY, {}, isValidLyricsStore);
+	if (typeof window === "undefined") return {};
+	let raw = null;
+	try {
+		raw = window.localStorage.getItem(LYRICS_STORAGE_KEY);
+	} catch {
+		return {};
+	}
+	if (raw === cachedOverridesRaw) {
+		return cachedOverridesMap;
+	}
+	cachedOverridesRaw = raw;
+	if (!raw) {
+		cachedOverridesMap = {};
+		return cachedOverridesMap;
+	}
+	try {
+		const parsed = JSON.parse(raw);
+		cachedOverridesMap = isValidLyricsStore(parsed) ? parsed : {};
+	} catch {
+		cachedOverridesMap = {};
+	}
+	return cachedOverridesMap;
 }
 
 function writeStoredOverridesMap(map) {
 	writeStorageJson(LYRICS_STORAGE_KEY, map);
+	cachedOverridesRaw = undefined;
 }
 
 function notifyLyricsChanged() {
@@ -39,7 +69,10 @@ function notifyLyricsChanged() {
 export function subscribeLyricsChanges(listener) {
 	listeners.add(listener);
 	const onStorage = (e) => {
-		if (e.key === LYRICS_STORAGE_KEY) listener();
+		if (e.key === LYRICS_STORAGE_KEY) {
+			cachedOverridesRaw = undefined;
+			listener();
+		}
 	};
 	if (typeof window !== "undefined") {
 		window.addEventListener("storage", onStorage);
@@ -52,16 +85,16 @@ export function subscribeLyricsChanges(listener) {
 	};
 }
 
-function resolveTrackLyrics(trackId, overrides) {
+function resolveTrackLyricsRef(trackId, overrides) {
 	if (!trackId) return [];
 	if (Object.hasOwn(overrides, trackId)) {
-		return cloneList(overrides[trackId]);
+		return Array.isArray(overrides[trackId]) ? overrides[trackId] : [];
 	}
 	const fromTemp = tempLyricsCache.get(trackId);
 	if (Array.isArray(fromTemp) && fromTemp.length > 0) {
-		return cloneList(fromTemp);
+		return fromTemp;
 	}
-	return cloneList(MOCK_LYRICS[trackId] ?? []);
+	return MOCK_LYRICS[trackId] ?? [];
 }
 
 /**
@@ -72,11 +105,11 @@ function resolveTrackLyrics(trackId, overrides) {
  */
 export function getLocalTrackLyrics(trackId) {
 	if (!trackId) return [];
-	return resolveTrackLyrics(trackId, readStoredOverridesMap());
+	return cloneList(resolveTrackLyricsRef(trackId, readStoredOverridesMap()));
 }
 
 /**
- * Возвращает актуальный снимок `{ [trackId]: AdminLyrics[] }` для всех переданных треков.
+ * Возвращает актуальный read-only снимок `{ [trackId]: AdminLyrics[] }` для всех переданных треков.
  */
 export function getLyricsSnapshotForTracks(tracks = []) {
 	const overrides = readStoredOverridesMap();
@@ -84,7 +117,7 @@ export function getLyricsSnapshotForTracks(tracks = []) {
 
 	for (const track of tracks) {
 		if (!track?.id) continue;
-		const items = resolveTrackLyrics(track.id, overrides);
+		const items = resolveTrackLyricsRef(track.id, overrides);
 		if (items.length > 0) {
 			result[track.id] = items;
 		}
@@ -93,7 +126,7 @@ export function getLyricsSnapshotForTracks(tracks = []) {
 	// Сохраняем также треки, добавленные вручную в localStorage вне MOCK_TRACKS
 	for (const [trackId, list] of Object.entries(overrides)) {
 		if (!result[trackId] && Array.isArray(list) && list.length > 0) {
-			result[trackId] = cloneList(list);
+			result[trackId] = list;
 		}
 	}
 
@@ -105,7 +138,7 @@ export function getLyricsSnapshotForTracks(tracks = []) {
  * и мгновенно уведомляет все компоненты плеера.
  */
 export function saveLocalTrackLyrics(trackId, lyrics) {
-	const overrides = readStoredOverridesMap();
+	const overrides = cloneList(readStoredOverridesMap());
 	const existing = Object.hasOwn(overrides, trackId)
 		? overrides[trackId]
 		: getLocalTrackLyrics(trackId);
@@ -128,7 +161,7 @@ export function saveLocalTrackLyrics(trackId, lyrics) {
  * Удаляет языковую дорожку текста из локального хранилища и уведомляет плеер.
  */
 export function deleteLocalTrackLyrics(trackId, language) {
-	const overrides = readStoredOverridesMap();
+	const overrides = cloneList(readStoredOverridesMap());
 	const existing = Object.hasOwn(overrides, trackId)
 		? overrides[trackId]
 		: getLocalTrackLyrics(trackId);
@@ -149,7 +182,7 @@ export function deleteLocalTrackLyrics(trackId, language) {
  */
 export function clearAllLocalTrackLyrics(trackId) {
 	if (!trackId) return false;
-	const overrides = readStoredOverridesMap();
+	const overrides = cloneList(readStoredOverridesMap());
 	if (!Object.hasOwn(overrides, trackId)) return false;
 	delete overrides[trackId];
 	writeStoredOverridesMap(overrides);
@@ -192,7 +225,7 @@ export function syncTrackLyricsDraft(
  * Пытается загрузить статический файл `lyrics.lrc` из папки `public/temp/<folder>/`.
  * Защищено от SPA-фолбэка Vite (`<!doctype html>` при отсутствии файла).
  */
-async function probeSingleTempLyrics(track) {
+async function probeSingleTempLyrics(track, { notify = true } = {}) {
 	if (!track?.id || !track?.lyrics_lrc_url) return null;
 	if (tempLyricsCache.has(track.id)) return tempLyricsCache.get(track.id);
 	if (pendingTempProbes.has(track.id)) return pendingTempProbes.get(track.id);
@@ -230,7 +263,9 @@ async function probeSingleTempLyrics(track) {
 				},
 			];
 			tempLyricsCache.set(track.id, entry);
-			notifyLyricsChanged();
+			if (notify) {
+				notifyLyricsChanged();
+			}
 			return entry;
 		} catch {
 			// При временной сетевой ошибке не кэшируем null, чтобы разрешить повторную попытку
@@ -245,14 +280,22 @@ async function probeSingleTempLyrics(track) {
 }
 
 /**
- * Прогревает локальные `.lrc`-файлы из `public/temp/` для переданного списка треков.
+ * Прогревает локальные `.lrc`-файлы из `public/temp/` для переданного списка треков
+ * и отправляет одно пакетное уведомление после завершения всех проверок.
  */
-export function probeTempLyricsForTracks(tracks = []) {
-	return Promise.all(
-		tracks
-			.filter((track) => track?.lyrics_lrc_url && !tempLyricsCache.has(track.id))
-			.map((track) => probeSingleTempLyrics(track)),
+export async function probeTempLyricsForTracks(tracks = []) {
+	const candidates = tracks.filter(
+		(track) => track?.lyrics_lrc_url && !tempLyricsCache.has(track.id),
 	);
+	if (candidates.length === 0) return [];
+
+	const results = await Promise.all(
+		candidates.map((track) => probeSingleTempLyrics(track, { notify: false })),
+	);
+	if (results.some((entry) => Array.isArray(entry) && entry.length > 0)) {
+		notifyLyricsChanged();
+	}
+	return results;
 }
 
 /**
@@ -260,6 +303,6 @@ export function probeTempLyricsForTracks(tracks = []) {
  */
 export async function ensureTempLyricsLoaded(track) {
 	if (track?.lyrics_lrc_url && !tempLyricsCache.has(track.id)) {
-		await probeSingleTempLyrics(track);
+		await probeSingleTempLyrics(track, { notify: true });
 	}
 }

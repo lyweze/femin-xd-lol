@@ -451,7 +451,8 @@
 				gap: 24px;
 				flex: 1 1 0%;
 				min-height: 0;
-				padding: 24px 30px 68% 6px;
+				margin-left: -12px;
+				padding: 24px 30px 68% 12px;
 				overflow-y: auto;
 				overflow-x: hidden;
 				overscroll-behavior: contain;
@@ -515,8 +516,11 @@
 					}
 
 					&.is-active {
+						font-weight: 600;
 						color: #ffffff;
-						text-shadow: 0 2px 22px rgba(var(--accent-cover-rgb), 0.32);
+						text-shadow:
+							0 0 14px rgba(255, 255, 255, 0.34),
+							0 2px 28px rgba(var(--accent-cover-rgb), 0.54);
 						transform: translate3d(0, 0, 0) scale(1.065);
 					}
 
@@ -651,6 +655,17 @@
 	}
 }
 
+@keyframes fsLyricsEnterMobile {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 12px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
 @media (max-width: 900px) {
 	.fs-player {
 		padding: max(14px, calc(14px + var(--titlebar-height, 0px)), env(safe-area-inset-top, 0px))
@@ -658,17 +673,68 @@
 			max(20px, env(safe-area-inset-bottom, 0px))
 			max(18px, env(safe-area-inset-left, 0px));
 
-		> .fs-stage.has-lyrics,
+		/* Единая 4-строчная сетка для обложки, текста и очереди:
+		   полоса прогресса и кнопки управления остаются на одной и той же
+		   позиции при переключении «обложка ↔ текст» и не дёргаются. */
+		> .fs-stage.is-centered,
 		> .fs-stage.has-pane {
+			--fs-mobile-dock-offset: clamp(40px, 10dvh, 100px);
 			grid-template-columns: 56px minmax(0, 1fr);
-			grid-template-rows: auto 1fr auto auto;
-			gap: 14px 14px;
+			gap: 14px;
 			align-items: start;
 			justify-items: stretch;
+			width: 100%;
+			max-width: 480px;
+			box-sizing: border-box;
+			padding-bottom: var(--fs-mobile-dock-offset);
+			transition: padding-bottom 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 
 			> .fs-deck {
 				display: contents;
 
+				> .fs-progress {
+					grid-column: 1 / -1;
+					grid-row: 3;
+				}
+
+				> .fs-controls-row {
+					grid-column: 1 / -1;
+					grid-row: 4;
+				}
+
+				> .fs-volume-row {
+					display: none;
+				}
+			}
+		}
+
+		> .fs-stage.is-centered {
+			grid-template-rows: minmax(0, 1fr) auto auto auto;
+
+			> .fs-deck {
+				> .fs-artwork-wrap {
+					grid-column: 1 / -1;
+					grid-row: 1;
+					align-self: center;
+					justify-self: center;
+					width: min(340px, 40dvh, 80vw);
+					height: min(340px, 40dvh, 80vw);
+					border-radius: 22px;
+				}
+
+				> .fs-track-head {
+					grid-column: 1 / -1;
+					grid-row: 2;
+					align-self: end;
+					margin-top: 0;
+				}
+			}
+		}
+
+		> .fs-stage.has-pane {
+			grid-template-rows: auto minmax(0, 1fr) auto auto;
+
+			> .fs-deck {
 				> .fs-artwork-wrap {
 					grid-column: 1;
 					grid-row: 1;
@@ -692,20 +758,6 @@
 						font-size: 19px;
 					}
 				}
-
-				> .fs-progress {
-					grid-column: 1 / -1;
-					grid-row: 3;
-				}
-
-				> .fs-controls-row {
-					grid-column: 1 / -1;
-					grid-row: 4;
-				}
-
-				> .fs-volume-row {
-					display: none;
-				}
 			}
 
 			> .fs-lyrics-pane {
@@ -713,6 +765,7 @@
 				grid-row: 2;
 				height: 100%;
 				min-height: 0;
+				animation-name: fsLyricsEnterMobile;
 
 				> .fs-lyrics-langs {
 					flex-wrap: nowrap;
@@ -722,11 +775,12 @@
 				}
 
 				> .fs-lyrics-scroll {
-					gap: 18px;
-					padding: 24px 28px 65% 6px;
+					gap: 16px;
+					margin-left: -10px;
+					padding: 20px 24px 52% 10px;
 
 					> .fs-lyrics-line {
-						font-size: clamp(20px, 5.4vw, 27px);
+						font-size: clamp(19px, 5vw, 25px);
 					}
 				}
 			}
@@ -736,7 +790,14 @@
 				grid-row: 2;
 				height: 100%;
 				min-height: 0;
+				animation-name: fsLyricsEnterMobile;
 			}
+		}
+
+		/* Кнопки смещаются к нижнему краю только при пролистывании текста или открытой очереди */
+		> .fs-stage.has-lyrics.is-lyrics-browsing,
+		> .fs-stage.has-pane:not(.has-lyrics) {
+			padding-bottom: 0;
 		}
 	}
 }
@@ -790,21 +851,14 @@
 			}
 		}
 
-		> .fs-stage.has-lyrics,
+		> .fs-stage.is-centered,
 		> .fs-stage.has-pane {
-			gap: 10px 12px;
+			gap: 12px;
 		}
 
-		> .fs-stage.is-centered > .fs-deck {
-			width: 100%;
-			max-width: 380px;
-			gap: clamp(14px, 2.4vh, 22px);
-
-			> .fs-artwork-wrap {
-				width: min(320px, 41vh, 80vw);
-				height: min(320px, 41vh, 80vw);
-				border-radius: 22px;
-			}
+		> .fs-stage.is-centered > .fs-deck > .fs-artwork-wrap {
+			width: min(320px, 38dvh, 80vw);
+			height: min(320px, 38dvh, 80vw);
 		}
 	}
 }
@@ -825,6 +879,20 @@
 	}
 }
 
+@media (max-width: 900px) and (max-height: 580px) {
+	.fs-player {
+		> .fs-stage.is-centered,
+		> .fs-stage.has-pane {
+			--fs-mobile-dock-offset: 0px;
+		}
+
+		> .fs-stage.is-centered > .fs-deck > .fs-artwork-wrap {
+			width: min(200px, 30dvh, 68vw);
+			height: min(200px, 30dvh, 68vw);
+		}
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.fs-player.is-open,
 	.fs-player.is-closing,
@@ -838,6 +906,8 @@
 	}
 
 	.fs-player,
+	.fs-player > .fs-stage.is-centered,
+	.fs-player > .fs-stage.has-pane,
 	.fs-player > .fs-stage > .fs-lyrics-pane > .fs-lyrics-scroll > .fs-lyrics-line {
 		transition: none;
 	}

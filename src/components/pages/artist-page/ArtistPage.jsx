@@ -53,6 +53,8 @@ function ArtistPage() {
 							key={artist.avatar.medium_url}
 							src={artist.avatar.medium_url}
 							alt={artist.name}
+							decoding="async"
+							fetchPriority="high"
 							draggable={false}
 							onError={(e) => handleCoverError(e, artist.avatar, "medium")}
 						/>

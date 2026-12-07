@@ -48,8 +48,8 @@ html.is-macos-native {
 	background-color: transparent;
 	--surface-sidebar: rgba(24, 24, 22, 0.56);
 	--surface-main: rgba(20, 20, 19, 0.54);
-	--surface-player: rgba(28, 28, 26, 0.64);
-	--blur-player: blur(28px) saturate(1.42);
+	--surface-player: rgba(28, 28, 26, 0.44);
+	--blur-player: blur(28px) saturate(1.55);
 }
 
 html.is-macos-native .sidebar,

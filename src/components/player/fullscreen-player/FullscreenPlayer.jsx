@@ -2,13 +2,14 @@
 // Полноэкранный плеер (`FullscreenPlayer`)
 // Полностью размонтирован, пока закрыт; на мобильных закрывается свайпом вниз.
 // ============================================================================
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
 	useLibraryState,
 	usePlaybackState,
 	usePlayerActions,
 	usePlayerUiState,
+	useVolumeState,
 } from "../../../context/playerContexts.js";
 import { useSwipeToDismiss } from "../../../hooks/useSwipeToDismiss.js";
 import { musicApi } from "../../../api/musicApi.js";
@@ -25,8 +26,9 @@ import VolumeControl from "../../shared/volume-control/VolumeControl.jsx";
 import PlayerControls from "../player-controls/PlayerControls.jsx";
 import ProgressBar from "../progress-bar/ProgressBar.jsx";
 import FullscreenLyricsPane from "./FullscreenLyricsPane.jsx";
-import FullscreenQueuePane from "./FullscreenQueuePane.jsx";
 import "./FullscreenPlayer.css";
+
+const FullscreenQueuePane = lazy(() => import("./FullscreenQueuePane.jsx"));
 
 const SWIPE_CLOSE_THRESHOLD_PX = 90;
 
@@ -34,10 +36,28 @@ const SWIPE_CLOSE_THRESHOLD_PX = 90;
 const shouldIgnoreSwipeTarget = (target) =>
 	Boolean(target?.closest?.(".fs-lyrics-scroll, .fs-queue-scroll, [role='slider']"));
 
+/** Изолированный регулятор громкости (подписан только на `useVolumeState`) */
+function FullscreenVolume() {
+	const { volume, isMuted } = useVolumeState();
+	const { setVolume, toggleMute } = usePlayerActions();
+	return (
+		<VolumeControl
+			volume={volume}
+			isMuted={isMuted}
+			onToggleMute={toggleMute}
+			onChangeVolume={setVolume}
+			containerClassName="fs-volume-row"
+			buttonClassName="fs-vol-icon"
+			variant="fullscreen"
+			iconSize={15}
+		/>
+	);
+}
+
 function FullscreenPlayerContent({ isMobile }) {
 	const navigate = useNavigate();
 	const { likedIds, lyricsByTrack } = useLibraryState();
-	const { currentTrack, isPlaying, volume, isMuted } = usePlaybackState();
+	const { currentTrack, isPlaying } = usePlaybackState();
 	const { fullscreenPhase, fullscreenPane, isFullscreenOpen } = usePlayerUiState();
 	const {
 		seekToMs,
@@ -46,8 +66,6 @@ function FullscreenPlayerContent({ isMobile }) {
 		toggleQueuePane,
 		setFullscreenPane,
 		toggleLike,
-		setVolume,
-		toggleMute,
 	} = usePlayerActions();
 
 	const lyricsItems = useMemo(() => {
@@ -61,6 +79,8 @@ function FullscreenPlayerContent({ isMobile }) {
 	const [hasToggledView, setHasToggledView] = useState(false);
 	// Сохраняем точку отпускания свайпа вниз, чтобы анимация закрытия продолжалась без скачка к 0px
 	const [exitOrigin, setExitOrigin] = useState(null);
+	// На мобильной версии расширяем область текста и опускаем кнопки вниз только при пролистывании
+	const [isLyricsBrowsing, setIsLyricsBrowsing] = useState(false);
 
 	const handleToggleLyricsView = useCallback(() => {
 		setHasToggledView(true);
@@ -222,7 +242,15 @@ function FullscreenPlayerContent({ isMobile }) {
 			</header>
 
 			<div
-				className={`fs-stage ${isSidePaneOpen ? "has-pane" : "is-centered"} ${hasToggledView ? "is-view-switched" : ""}`}
+				className={[
+					"fs-stage",
+					isSidePaneOpen ? "has-pane" : "is-centered",
+					activePane === "lyrics" ? "has-lyrics" : "",
+					activePane === "lyrics" && isLyricsBrowsing ? "is-lyrics-browsing" : "",
+					hasToggledView ? "is-view-switched" : "",
+				]
+					.filter(Boolean)
+					.join(" ")}
 			>
 				<section className="fs-deck">
 					<div
@@ -249,6 +277,8 @@ function FullscreenPlayerContent({ isMobile }) {
 								className="fs-artwork"
 								src={currentTrack.cover.large_url}
 								alt={currentTrack.title}
+								decoding="async"
+								fetchPriority="high"
 								draggable={false}
 								onError={(e) => handleCoverError(e, currentTrack.cover, "large")}
 							/>
@@ -321,18 +351,7 @@ function FullscreenPlayerContent({ isMobile }) {
 					</div>
 
 					{/* На мобильных громкость регулируется аппаратными кнопками устройства */}
-					{!isMobile && (
-						<VolumeControl
-							volume={volume}
-							isMuted={isMuted}
-							onToggleMute={toggleMute}
-							onChangeVolume={setVolume}
-							containerClassName="fs-volume-row"
-							buttonClassName="fs-vol-icon"
-							variant="fullscreen"
-							iconSize={15}
-						/>
-					)}
+					{!isMobile && <FullscreenVolume />}
 				</section>
 
 				{activePane === "lyrics" && activeLyrics && (
@@ -344,10 +363,15 @@ function FullscreenPlayerContent({ isMobile }) {
 						}
 						isFullscreenOpen={isFullscreenOpen}
 						onSeekToMs={seekToMs}
+						onBrowsingChange={setIsLyricsBrowsing}
 					/>
 				)}
 
-				{activePane === "queue" && <FullscreenQueuePane />}
+				{activePane === "queue" && (
+					<Suspense fallback={null}>
+						<FullscreenQueuePane />
+					</Suspense>
+				)}
 			</div>
 		</div>
 	);

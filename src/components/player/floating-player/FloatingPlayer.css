@@ -41,10 +41,10 @@
 			height: 60px;
 			padding: 0 8px 0 9px;
 			border-radius: 20px;
-			border: 1px solid rgba(255, 255, 255, 0.08);
+			border: 1px solid rgba(255, 255, 255, 0.1);
 			box-shadow:
-				0 10px 30px rgba(0, 0, 0, 0.38),
-				inset 0 1px 0 rgba(255, 255, 255, 0.05);
+				0 10px 30px rgba(0, 0, 0, 0.34),
+				inset 0 1px 0 rgba(255, 255, 255, 0.08);
 			overflow: hidden;
 		}
 	}
@@ -62,10 +62,13 @@
 		box-sizing: border-box;
 
 		border-radius: var(--radius-player);
+		border: 1px solid rgba(255, 255, 255, 0.1);
 		background-color: var(--surface-player);
 		-webkit-backdrop-filter: var(--blur-player);
 		backdrop-filter: var(--blur-player);
-		box-shadow: var(--shadow-player);
+		box-shadow:
+			var(--shadow-player),
+			inset 0 1px 0 rgba(255, 255, 255, 0.08);
 		animation: capsuleEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 
 		/* Мобильная область открытия плеера (вся левая + центральная часть) */

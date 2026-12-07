@@ -2,7 +2,7 @@
 // Главный экран плеера (`MainPage`): витрина релизов/плейлистов, Recently Played и треки
 // На мобильных (<= 768px) объединяет всё в единый скролл-поток.
 // ============================================================================
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useHorizontalScroll } from "../../../hooks/useHorizontalScroll.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
@@ -20,18 +20,64 @@ import "./MainPage.css";
 
 /**
  * Горизонтальная лента недавно прослушанных треков (изолирована по `usePlaybackState`).
+ * При обновлении списка или активного трека плавно центрирует нужную карточку в ленте.
  */
 function RecentlyPlayedRail({ tracks }) {
-	const railRef = useHorizontalScroll();
+	const horizontalScrollRef = useHorizontalScroll();
+	const railNodeRef = useRef(null);
+	const setRailRef = useCallback(
+		(node) => {
+			railNodeRef.current = node;
+			horizontalScrollRef(node);
+		},
+		[horizontalScrollRef],
+	);
 	const { currentTrack, isPlaying } = usePlaybackState();
 	const { playTrack } = usePlayerActions();
+
+	const tracksKey = useMemo(() => tracks.map((t) => t.id).join("|"), [tracks]);
+	const activeIndex = useMemo(
+		() => (currentTrack ? tracks.findIndex((t) => t.id === currentTrack.id) : -1),
+		[tracks, currentTrack],
+	);
+
+	useEffect(() => {
+		if (!tracksKey) return undefined;
+		const frameId = requestAnimationFrame(() => {
+			const rail = railNodeRef.current;
+			if (!rail) return;
+			const targetCard = rail.children[activeIndex >= 0 ? activeIndex : 0];
+			if (!targetCard) return;
+
+			const maxScroll = Math.max(0, rail.scrollWidth - rail.clientWidth);
+			if (maxScroll <= 0) return;
+
+			const railRect = rail.getBoundingClientRect();
+			const cardRect = targetCard.getBoundingClientRect();
+			const rawLeft =
+				cardRect.left -
+				railRect.left +
+				rail.scrollLeft -
+				(rail.clientWidth - cardRect.width) / 2;
+			const targetLeft = Math.max(0, Math.min(maxScroll, rawLeft));
+
+			const prefersReduced = window.matchMedia?.(
+				"(prefers-reduced-motion: reduce)",
+			)?.matches;
+			rail.scrollTo({
+				left: targetLeft,
+				behavior: prefersReduced ? "auto" : "smooth",
+			});
+		});
+		return () => cancelAnimationFrame(frameId);
+	}, [tracksKey, activeIndex]);
 
 	if (tracks.length === 0) return null;
 
 	return (
 		<section className="main-recent-section" aria-label="Recently played">
 			<h2 className="section-title main-recent-title">Recently Played</h2>
-			<div className="main-recent-rail" ref={railRef}>
+			<div className="main-recent-rail" ref={setRailRef}>
 				{tracks.map((track) => {
 					const isCurrent = currentTrack?.id === track.id;
 					const isTrackPlaying = isCurrent && isPlaying;

@@ -250,11 +250,14 @@ export function useAudioEngine({
 	// 1. Инициализация двухдекового `<audio>` и слушателей событий
 	useEffect(() => {
 		const syncTimeFromAudio = (audio) => {
-			if (!trackIdRef.current || !hasSourceRef.current || audioRef.current !== audio) return;
-			setPlaybackTime({
-				trackId: trackIdRef.current,
-				ms: Math.floor(audio.currentTime * 1000),
-			});
+			const activeId = trackIdRef.current;
+			if (!activeId || !hasSourceRef.current || audioRef.current !== audio) return;
+			const nextMs = Math.floor(audio.currentTime * 1000);
+			setPlaybackTime((prev) =>
+				prev.trackId === activeId && Math.abs(prev.ms - nextMs) < 40
+					? prev
+					: { trackId: activeId, ms: nextMs },
+			);
 		};
 
 		const beginCrossfadeToNext = (currentAudio, remainingSec) => {

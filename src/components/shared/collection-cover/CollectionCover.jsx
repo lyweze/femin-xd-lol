@@ -56,6 +56,8 @@ function CollectionCover({
 				src={imageUrl}
 				alt={item?.title || ""}
 				loading={lazy ? "lazy" : undefined}
+				decoding="async"
+				fetchPriority={isHero ? "high" : undefined}
 				draggable={false}
 				onError={(e) => {
 					if (!handleCoverError(e, item.cover, size)) {
