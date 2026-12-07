@@ -5,7 +5,7 @@
 // ============================================================================
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { usePlayerActions, usePlayerState } from "../../context/playerContexts.js";
+import { usePlayerActions, usePlayerUiState } from "../../context/playerContexts.js";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import { useSidebar } from "../../hooks/useSidebar.js";
 import PlaylistEditModal from "../playlist/playlist-edit-modal/PlaylistEditModal.jsx";
@@ -21,7 +21,7 @@ import FullscreenPlayer from "../player/fullscreen-player/FullscreenPlayer.jsx";
 
 /** Всплывающая плашка подтверждения действий с очередью */
 function QueueNoticeToast() {
-	const { queueNotice } = usePlayerState();
+	const { queueNotice } = usePlayerUiState();
 	if (!queueNotice) return null;
 
 	return (

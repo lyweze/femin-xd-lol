@@ -51,14 +51,14 @@ function CollectionCover({
 	if (showImage) {
 		return (
 			<img
+				key={imageUrl}
 				className={`collection-cover-media ${className}`}
 				src={imageUrl}
 				alt={item?.title || ""}
 				loading={lazy ? "lazy" : undefined}
 				draggable={false}
 				onError={(e) => {
-					handleCoverError(e, item.cover, size);
-					if (e.currentTarget.src === imageUrl) {
+					if (!handleCoverError(e, item.cover, size)) {
 						setFailedUrl(imageUrl);
 					}
 				}}

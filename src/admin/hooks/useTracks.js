@@ -13,19 +13,43 @@ const WORKER_POLL_INTERVAL_MS = 3500;
  */
 export function useTracks(initialFilters = {}) {
 	const list = useCursorList(adminApi.listTracks, initialFilters);
-	const { items, setItems, refresh } = list;
+	const { items, setItems } = list;
 	const [uploadingIds, setUploadingIds] = useState({});
 
-	const hasProcessing = useMemo(
-		() => items.some((t) => t.status === "processing"),
+	const processingIdsKey = useMemo(
+		() =>
+			items
+				.filter((t) => t.status === "processing")
+				.map((t) => t.id)
+				.join(","),
 		[items],
 	);
 
+	// Тихо опрашиваем только треки в статусе processing, не сбрасывая пагинацию и фильтры
 	useEffect(() => {
-		if (!hasProcessing) return;
-		const timer = setInterval(refresh, WORKER_POLL_INTERVAL_MS);
-		return () => clearInterval(timer);
-	}, [hasProcessing, refresh]);
+		if (!processingIdsKey) return;
+		let cancelled = false;
+		const ids = processingIdsKey.split(",");
+
+		const timer = setInterval(async () => {
+			const settled = await Promise.allSettled(ids.map((id) => adminApi.getTrack(id)));
+			if (cancelled) return;
+			const updatedById = new Map();
+			for (const res of settled) {
+				if (res.status === "fulfilled" && res.value?.track) {
+					updatedById.set(res.value.track.id, res.value.track);
+				}
+			}
+			if (updatedById.size > 0) {
+				setItems((prev) => prev.map((t) => updatedById.get(t.id) ?? t));
+			}
+		}, WORKER_POLL_INTERVAL_MS);
+
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, [processingIdsKey, setItems]);
 
 	const uploadAudio = useCallback(
 		async (trackId, file) => {

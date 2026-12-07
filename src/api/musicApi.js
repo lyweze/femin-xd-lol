@@ -52,6 +52,11 @@ export const musicApi = {
 		return getMergedTracks();
 	},
 
+	/** Возвращает все альбомы и синглы каталога */
+	getAlbums() {
+		return MOCK_ALBUMS;
+	},
+
 	/** Возвращает всех артистов каталога (базовых и из локальных загрузок) */
 	getArtists(catalogTracks = null) {
 		return getMergedArtists(catalogTracks ?? getMergedTracks());

@@ -1,7 +1,7 @@
 // ============================================================================
 // Хук управления мультиязычными текстами трека (`useTrackLyrics`)
 // ============================================================================
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { adminApi } from "../../api/adminApi.js";
 
 /**
@@ -19,6 +19,13 @@ export function useTrackLyrics(trackId) {
 		lang: "ru",
 	});
 	const [isSaving, setIsSaving] = useState(false);
+
+	const activeTrackIdRef = useRef(trackId);
+	const itemsRef = useRef(state.items);
+	useEffect(() => {
+		activeTrackIdRef.current = trackId;
+		itemsRef.current = state.items;
+	});
 
 	useEffect(() => {
 		if (!trackId) return;
@@ -67,6 +74,7 @@ export function useTrackLyrics(trackId) {
 			setState((prev) => ({ ...prev, error: null }));
 			try {
 				const { lyrics } = await adminApi.putTrackLyrics(trackId, language, payload);
+				if (activeTrackIdRef.current !== trackId) return lyrics;
 				setState((prev) => {
 					const exists = prev.items.some((l) => l.language === language);
 					return {
@@ -79,7 +87,9 @@ export function useTrackLyrics(trackId) {
 				setSelectedLang({ trackId, lang: language });
 				return lyrics;
 			} catch (err) {
-				setState((prev) => ({ ...prev, error: err }));
+				if (activeTrackIdRef.current === trackId) {
+					setState((prev) => ({ ...prev, error: err }));
+				}
 				throw err;
 			} finally {
 				setIsSaving(false);
@@ -94,17 +104,21 @@ export function useTrackLyrics(trackId) {
 			setState((prev) => ({ ...prev, error: null }));
 			try {
 				await adminApi.deleteTrackLyrics(trackId, language);
-				setState((prev) => {
-					const next = prev.items.filter((l) => l.language !== language);
-					setSelectedLang((curr) =>
-						curr.trackId === trackId && curr.lang === language
-							? { trackId, lang: next[0]?.language ?? "ru" }
-							: curr,
-					);
-					return { ...prev, items: next };
-				});
+				if (activeTrackIdRef.current !== trackId) return;
+				const next = itemsRef.current.filter((l) => l.language !== language);
+				setState((prev) => ({
+					...prev,
+					items: prev.items.filter((l) => l.language !== language),
+				}));
+				setSelectedLang((curr) =>
+					curr.trackId === trackId && curr.lang === language
+						? { trackId, lang: next[0]?.language ?? "ru" }
+						: curr,
+				);
 			} catch (err) {
-				setState((prev) => ({ ...prev, error: err }));
+				if (activeTrackIdRef.current === trackId) {
+					setState((prev) => ({ ...prev, error: err }));
+				}
 				throw err;
 			}
 		},

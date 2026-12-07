@@ -7,7 +7,6 @@ import {
 	MOCK_ALBUMS,
 	MOCK_ARTISTS,
 	MOCK_TRACKS,
-	makeImageSet,
 } from "../services/mockData.js";
 import {
 	deleteLocalTrackLyrics,
@@ -87,12 +86,12 @@ function seedArtists(createdAt) {
 }
 
 function seedAlbums(createdAt) {
-	return MOCK_ALBUMS.slice(0, 4).map((al, idx) => ({
+	return MOCK_ALBUMS.map((al, idx) => ({
 		id: al.id,
 		title: al.title,
 		type: al.type,
 		release_date: al.release_date,
-		cover: idx === 0 ? makeImageSet("#7d4231", "#1e1a18", "SMOKED GLASS") : al.cover,
+		cover: al.cover,
 		artists: al.artists,
 		track_count: MOCK_TRACKS.filter((t) => t.album_id === al.id).length,
 		// Первый релиз опубликован, второй запланирован на будущее (если присутствует в моках)
@@ -162,7 +161,7 @@ function seedUsers() {
 			id: "u0000000-0000-0000-0000-000000000003",
 			email: "listener@example.com",
 			username: "ambient_fan",
-			role: "admin",
+			role: "user",
 			created_at: "2026-09-02T19:45:00.000Z",
 		},
 	];
@@ -422,7 +421,12 @@ export function createAdminMockApi(AdminApiError) {
 			if (body?.title !== undefined) {
 				album.title = requireBoundedName(body.title, "Album title");
 			}
-			if (body?.type !== undefined) album.type = body.type;
+			if (body?.type !== undefined) {
+				if (!VALID_ALBUM_TYPES.has(body.type)) {
+					fail(422, "VALIDATION_ERROR", "Invalid album type.");
+				}
+				album.type = body.type;
+			}
 			if (body?.release_date !== undefined) {
 				album.release_date = body.release_date || undefined;
 			}
@@ -463,13 +467,18 @@ export function createAdminMockApi(AdminApiError) {
 				fail(422, "VALIDATION_ERROR", "Track order payload must include all album tracks.");
 			}
 			const trackMap = new Map(albumTracks.map((t) => [t.id, t]));
+			const seenIds = new Set();
 			for (const pos of items) {
 				const track = trackMap.get(pos.track_id);
-				if (!track) {
-					fail(422, "VALIDATION_ERROR", `Track ${pos.track_id} does not belong to album.`);
+				if (!track || seenIds.has(pos.track_id)) {
+					fail(422, "VALIDATION_ERROR", `Track ${pos.track_id} is invalid or duplicated.`);
 				}
-				track.disc_no = Math.max(1, Number(pos.disc_no) || 1);
-				track.track_no = Math.max(1, Number(pos.track_no) || 1);
+				seenIds.add(pos.track_id);
+			}
+			for (const pos of items) {
+				const track = trackMap.get(pos.track_id);
+				track.disc_no = Math.max(1, Math.trunc(Number(pos.disc_no) || 1));
+				track.track_no = Math.max(1, Math.trunc(Number(pos.track_no) || 1));
 				track.updated_at = nowIso();
 			}
 			album.updated_at = nowIso();
@@ -492,7 +501,15 @@ export function createAdminMockApi(AdminApiError) {
 			if (!albumTracks.every((t) => t.status === "ready")) {
 				fail(409, "CONFLICT", "All tracks must be in 'ready' status before publishing.");
 			}
-			album.published_at = publishedAt ? new Date(publishedAt).toISOString() : nowIso();
+			if (publishedAt) {
+				const parsedDate = new Date(publishedAt);
+				if (Number.isNaN(parsedDate.getTime())) {
+					fail(422, "VALIDATION_ERROR", "Invalid published_at date-time.");
+				}
+				album.published_at = parsedDate.toISOString();
+			} else {
+				album.published_at = nowIso();
+			}
 			album.updated_at = nowIso();
 			return { album: clone(album) };
 		},

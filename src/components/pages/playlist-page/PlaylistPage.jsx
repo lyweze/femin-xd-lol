@@ -8,7 +8,11 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
 import { formatTotalDuration, formatTrackCount } from "../../../utils/format.js";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import {
+	useLibraryState,
+	usePlaybackState,
+	usePlayerActions,
+} from "../../../context/playerContexts.js";
 import PlaylistEditModal from "../../playlist/playlist-edit-modal/PlaylistEditModal.jsx";
 import ArtistLinks from "../../shared/artist-links/ArtistLinks.jsx";
 import CollectionActions from "../../shared/collection-actions/CollectionActions.jsx";
@@ -37,7 +41,8 @@ function PlaylistPage({ kind = "playlist" }) {
 	const scrollRef = useVerticalScroll();
 	const [isEditing, setIsEditing] = useState(false);
 
-	const { likedIds, playlists, catalogTracks, durationOverrides } = usePlayerState();
+	const { likedIds, playlists, catalogTracks } = useLibraryState();
+	const { durationOverrides } = usePlaybackState();
 	const { playQueue, updatePlaylist, deletePlaylist } = usePlayerActions();
 
 	const collection = useMemo(

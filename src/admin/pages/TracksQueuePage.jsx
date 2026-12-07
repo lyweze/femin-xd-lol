@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { formatArtistNames, formatDuration } from "../../utils/format.js";
 import AudioUploader from "../components/AudioUploader.jsx";
 import LyricsDrawer from "../components/LyricsDrawer.jsx";
+import { useActionError } from "../hooks/useActionError.js";
 import { useTracks } from "../hooks/useTracks.js";
 
 const STATUS_FILTERS = [
@@ -34,6 +35,14 @@ function TracksQueuePage() {
 	} = useTracks({ limit: 30 });
 
 	const [lyricsTrack, setLyricsTrack] = useState(null);
+	const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+	const { actionError, runAction } = useActionError();
+
+	const handleConfirmDelete = (trackId) =>
+		runAction(async () => {
+			await deleteTrack(trackId);
+			setConfirmDeleteId(null);
+		}, "Не удалось удалить трек.");
 
 	return (
 		<div className="admin-page">
@@ -54,7 +63,9 @@ function TracksQueuePage() {
 				</button>
 			</header>
 
-			{error && <div className="admin-banner-error">{error.message}</div>}
+			{(error || actionError) && (
+				<div className="admin-banner-error">{actionError || error?.message}</div>
+			)}
 
 			<div className="admin-toolbar">
 				<input
@@ -110,12 +121,14 @@ function TracksQueuePage() {
 								</td>
 								<td>
 									<div className="admin-row-actions">
-										<Link
-											to={`/admin/albums/${track.album_id}`}
-											className="admin-btn admin-btn-ghost admin-btn-sm"
-										>
-											Album
-										</Link>
+										{track.album_id && (
+											<Link
+												to={`/admin/albums/${track.album_id}`}
+												className="admin-btn admin-btn-ghost admin-btn-sm"
+											>
+												Album
+											</Link>
+										)}
 										<button
 											type="button"
 											className="admin-btn admin-btn-ghost admin-btn-sm"
@@ -123,13 +136,32 @@ function TracksQueuePage() {
 										>
 											Lyrics ({track.lyrics_languages?.length || 0})
 										</button>
-										<button
-											type="button"
-											className="admin-btn admin-btn-danger admin-btn-sm"
-											onClick={() => deleteTrack(track.id)}
-										>
-											Delete
-										</button>
+										{confirmDeleteId === track.id ? (
+											<>
+												<button
+													type="button"
+													className="admin-btn admin-btn-danger admin-btn-sm"
+													onClick={() => handleConfirmDelete(track.id)}
+												>
+													Confirm
+												</button>
+												<button
+													type="button"
+													className="admin-btn admin-btn-ghost admin-btn-sm"
+													onClick={() => setConfirmDeleteId(null)}
+												>
+													Cancel
+												</button>
+											</>
+										) : (
+											<button
+												type="button"
+												className="admin-btn admin-btn-danger admin-btn-sm"
+												onClick={() => setConfirmDeleteId(track.id)}
+											>
+												Delete
+											</button>
+										)}
 									</div>
 								</td>
 							</tr>

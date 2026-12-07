@@ -4,7 +4,11 @@
 // избавляя страницы каталога от лишних ререндеров и повторяющегося маппинга.
 // ============================================================================
 import { useMemo } from "react";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import {
+	useLibraryState,
+	usePlaybackState,
+	usePlayerActions,
+} from "../../../context/playerContexts.js";
 import { hasTrackLyrics } from "../../../utils/lrc.js";
 import TrackRow from "../track-row/TrackRow.jsx";
 
@@ -27,8 +31,8 @@ function TrackList({
 	showCover,
 	ariaLabel,
 }) {
-	const { currentTrack, isPlaying, likedIds, durationOverrides, lyricsByTrack } =
-		usePlayerState();
+	const { likedIds, lyricsByTrack } = useLibraryState();
+	const { currentTrack, isPlaying, durationOverrides } = usePlaybackState();
 	const { playTrack, toggleLike, openTrackLyrics, openTrackMenu } =
 		usePlayerActions();
 

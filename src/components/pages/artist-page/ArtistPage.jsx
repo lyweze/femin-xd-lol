@@ -7,7 +7,7 @@ import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { useHorizontalScroll } from "../../../hooks/useHorizontalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
 import { handleCoverError } from "../../../utils/cover.js";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import { useLibraryState, usePlayerActions } from "../../../context/playerContexts.js";
 import CollectionActions from "../../shared/collection-actions/CollectionActions.jsx";
 import MediaCard from "../../shared/media-card/MediaCard.jsx";
 import TrackList from "../../shared/track-list/TrackList.jsx";
@@ -21,7 +21,7 @@ function ArtistPage() {
 	const discographyRef = useHorizontalScroll();
 	const [isBioExpanded, setIsBioExpanded] = useState(false);
 
-	const { catalogTracks } = usePlayerState();
+	const { catalogTracks } = useLibraryState();
 	const { playQueue } = usePlayerActions();
 
 	const artist = useMemo(
@@ -50,6 +50,7 @@ function ArtistPage() {
 				<div className="artist-avatar">
 					{artist.avatar?.medium_url ? (
 						<img
+							key={artist.avatar.medium_url}
 							src={artist.avatar.medium_url}
 							alt={artist.name}
 							draggable={false}
@@ -67,7 +68,16 @@ function ArtistPage() {
 					{artist.bio && (
 						<p
 							className={`artist-bio ${isBioExpanded ? "is-expanded" : ""}`}
+							role="button"
+							tabIndex={0}
+							aria-expanded={isBioExpanded}
 							onClick={() => setIsBioExpanded((prev) => !prev)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									setIsBioExpanded((prev) => !prev);
+								}
+							}}
 							title="Click to expand bio"
 						>
 							{artist.bio}

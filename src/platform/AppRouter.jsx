@@ -18,12 +18,18 @@ function OsCommandRouterBridge() {
 	const navigate = useNavigate();
 
 	useEffect(() => {
-		return subscribeOsPlayerCommands((command, payload) => {
+		let focusTimer = null;
+		const unsub = subscribeOsPlayerCommands((command, payload) => {
 			if (command === "navigate" && typeof payload?.path === "string") {
 				navigate(payload.path);
 				if (typeof payload.focusSelector === "string") {
-					setTimeout(() => {
-						document.querySelector(payload.focusSelector)?.focus?.();
+					clearTimeout(focusTimer);
+					focusTimer = setTimeout(() => {
+						try {
+							document.querySelector(payload.focusSelector)?.focus?.();
+						} catch {
+							// Игнорируем некорректный CSS-селектор
+						}
 					}, 60);
 				}
 				return;
@@ -32,6 +38,10 @@ function OsCommandRouterBridge() {
 				window.dispatchEvent(new CustomEvent("femin:ui-new-playlist"));
 			}
 		});
+		return () => {
+			clearTimeout(focusTimer);
+			unsub();
+		};
 	}, [navigate]);
 
 	return null;

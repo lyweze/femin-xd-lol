@@ -4,7 +4,11 @@
 // историю прослушивания, удаление позиций и быстрое добавление из каталога.
 // ============================================================================
 import { useMemo, useState } from "react";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import {
+	useLibraryState,
+	usePlaybackState,
+	usePlayerActions,
+} from "../../../context/playerContexts.js";
 import { clamp, formatArtistNames, formatDuration } from "../../../utils/format.js";
 import CollectionCover from "../../shared/collection-cover/CollectionCover.jsx";
 import {
@@ -32,14 +36,15 @@ function DragGripDots() {
 }
 
 function FullscreenQueuePane() {
+	const { catalogTracks } = useLibraryState();
 	const {
-		catalogTracks,
 		queue,
 		currentQueueIndex,
 		isShuffle,
 		repeatMode,
+		crossfadeSec,
 		durationOverrides,
-	} = usePlayerState();
+	} = usePlaybackState();
 	const {
 		playQueueIndex,
 		moveQueueItem,
@@ -47,6 +52,7 @@ function FullscreenQueuePane() {
 		clearUpcomingQueue,
 		playTrackNext,
 		enqueueTrack,
+		cycleCrossfade,
 	} = usePlayerActions();
 
 	const [showHistory, setShowHistory] = useState(false);
@@ -72,8 +78,9 @@ function FullscreenQueuePane() {
 		if (isShuffle) parts.push("Shuffled");
 		if (repeatMode === "one") parts.push("Repeat One");
 		else if (repeatMode === "all") parts.push("Repeat All");
+		if (crossfadeSec > 0) parts.push(`Crossfade ${crossfadeSec}s`);
 		return parts.join(" • ");
-	}, [isShuffle, repeatMode]);
+	}, [isShuffle, repeatMode, crossfadeSec]);
 
 	const handleDragStart = (event, upcomingIdx) => {
 		setDragIdx(upcomingIdx);
@@ -127,6 +134,16 @@ function FullscreenQueuePane() {
 				</div>
 
 				<div className="fs-queue-tools">
+					<button
+						type="button"
+						className={`fs-pill-btn fs-queue-tool-btn ${crossfadeSec > 0 ? "is-active" : ""}`}
+						onClick={cycleCrossfade}
+						aria-pressed={crossfadeSec > 0}
+						title="Crossfade between tracks (Off / 3s / 6s)"
+					>
+						<span>{crossfadeSec > 0 ? `Fade ${crossfadeSec}s` : "Crossfade"}</span>
+					</button>
+
 					{historyEntries.length > 0 && (
 						<button
 							type="button"
@@ -197,7 +214,7 @@ function FullscreenQueuePane() {
 						<div className="fs-queue-empty">
 							<p className="fs-queue-empty-title">No upcoming tracks</p>
 							<p className="fs-queue-empty-sub">
-								Tap ⋯ on any track or add songs from the catalog below.
+								Empty queue. Add tracks from the catalog or your library to start playing next.
 							</p>
 						</div>
 					) : (

@@ -70,7 +70,7 @@ html.is-macos-native .app > .main > .page-transition {
 	animation: pageEnterSpring 0.38s cubic-bezier(0.22, 1.08, 0.36, 1) both;
 }
 
-html.is-macos-native .floating-player {
+html.is-macos-native .player-wrapper > .player-capsule {
 	box-shadow:
 		inset 0 1px 0 rgba(255, 255, 255, 0.14),
 		0 16px 40px rgba(0, 0, 0, 0.34);
@@ -250,12 +250,6 @@ html.is-desktop [role="slider"] {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	html.is-macos-native .app > .main > .page-transition {
-		animation: none;
-	}
-}
-
 @keyframes reopenStripIn {
 	from {
 		opacity: 0;
@@ -269,18 +263,26 @@ html.is-desktop [role="slider"] {
 
 button,
 a,
+[role="button"],
 [role="slider"] {
 	-webkit-tap-highlight-color: transparent;
 }
 
 button:focus-visible,
 a:focus-visible,
-[role="slider"]:focus-visible {
+[role="button"]:focus-visible,
+[role="slider"]:focus-visible,
+.track-row:focus-visible {
 	outline: 2px solid rgba(var(--accent-cover-rgb), 0.72);
 	outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
+	html {
+		transition: none;
+	}
+
+	html.is-macos-native .app > .main > .page-transition,
 	.app > .main > .page-transition,
 	.app > .sidebar-reopen-strip {
 		animation: none;
@@ -575,19 +577,21 @@ a:focus-visible,
 @media (max-width: 768px) {
 	.app {
 		box-sizing: border-box;
-		padding-bottom: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom, 0px));
+		padding-bottom: 0;
 
 		> .main {
 			padding: 20px 18px 0;
 		}
 	}
 
+	/* Контент плавно прокручивается под парящими капсулами (таб-бар + мини-плеер),
+	   а нижний запас даёт докрутить последний трек полностью выше плеера */
 	.page-scroll,
 	.Library {
-		padding-bottom: 92px;
+		padding-bottom: calc(var(--mobile-tabbar-total) + 86px);
 
 		&::-webkit-scrollbar-button:end:increment {
-			height: 92px;
+			height: calc(var(--mobile-tabbar-total) + 86px);
 		}
 	}
 

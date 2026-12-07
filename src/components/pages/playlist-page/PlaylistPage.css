@@ -53,8 +53,7 @@
 
 			@media (hover: none) {
 				> .collection-cover-edit-overlay {
-					pointer-events: auto;
-					opacity: 0;
+					display: none;
 				}
 			}
 		}

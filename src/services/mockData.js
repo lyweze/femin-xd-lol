@@ -1,21 +1,11 @@
 // ============================================================================
 // Мок-данные каталога в строгом соответствии со схемами OpenAPI (Image, UUID, ms)
-// Структура медиа: public/temp/<папка_трека>/{cover.jpg, test.mp3}
+// Медиа сканируются из public/temp/ на этапе dev/build (виртуальный модуль)
 // ============================================================================
+import localManifest from "virtual:local-tracks";
 
 const BASE_URL = import.meta.env?.BASE_URL ?? "/";
 
-/**
- * Кодирует сегменты пути к медиафайлам (безопасно для кириллицы вроде «8юля» и «дающие»
- * в Safari, Vite и Tauri WebView).
- */
-function buildTempUrl(relativePath) {
-	const encoded = String(relativePath)
-		.split("/")
-		.map((segment) => encodeURIComponent(segment))
-		.join("/");
-	return `${BASE_URL}temp/${encoded}`;
-}
 
 /**
  * Генерирует минималистичную SVG-обложку в эстетике Matte Obsidian & Smoked Glass
@@ -58,124 +48,88 @@ export function makeImageSet(primary, secondary, label = "") {
 }
 
 /**
- * Хелпер под локальную папку `public/temp/<folder>/{cover.jpg, test.mp3, lyrics.lrc}`.
- * Возвращает `{ audio_url, cover, lyrics_lrc_url }` с автофолбэками на SVG-заглушки.
+ * Превращает путь из манифеста (`temp/папка/файл.mp3?v=...`) в URL с учётом BASE_URL.
+ * Сегменты кодируются (кириллица в Safari, Vite и Tauri WebView), query (`?v=`) — нет.
  */
-export function makeLocalFolderMedia(
-	folder,
-	{
-		audioFile = "test.mp3",
-		coverFile = "cover.jpg",
-		lyricsFile = "lyrics.lrc",
-		primary = "#7d4231",
-		secondary = "#1e1a18",
-		label = folder,
-	} = {},
-) {
-	const coverUrl = buildTempUrl(`${folder}/${coverFile}`);
-	const fallback = makeImageSet(primary, secondary, label);
+function buildMediaUrl(relativePath) {
+	if (!relativePath) return null;
+	const [pathPart, query] = String(relativePath).split("?");
+	const encoded = pathPart
+		.split("/")
+		.map((segment) => encodeURIComponent(segment))
+		.join("/");
+	return `${BASE_URL}${encoded}${query ? `?${query}` : ""}`;
+}
 
+/**
+ * Собирает объект Image: локальная картинка + SVG-заглушка на случай ошибки,
+ * либо только заглушка, если картинки в папке нет.
+ */
+function makeCoverImage(coverPath, primary, secondary, label) {
+	const fallback = makeImageSet(primary, secondary, label);
+	const coverUrl = buildMediaUrl(coverPath);
+	if (!coverUrl) return fallback;
 	return {
-		audio_url: buildTempUrl(`${folder}/${audioFile}`),
-		lyrics_lrc_url: buildTempUrl(`${folder}/${lyricsFile}`),
-		cover: {
-			small_url: coverUrl,
-			medium_url: coverUrl,
-			large_url: coverUrl,
-			fallback_small_url: fallback.small_url,
-			fallback_medium_url: fallback.medium_url,
-			fallback_large_url: fallback.large_url,
-		},
+		small_url: coverUrl,
+		medium_url: coverUrl,
+		large_url: coverUrl,
+		fallback_small_url: fallback.small_url,
+		fallback_medium_url: fallback.medium_url,
+		fallback_large_url: fallback.large_url,
 	};
 }
 
-const LOCAL_MEDIA = {
-	"8юля": makeLocalFolderMedia("8юля", {
-		primary: "#7d4231",
-		secondary: "#1e1a18",
-	}),
-	дающие: makeLocalFolderMedia("дающие", {
-		primary: "#3b5263",
-		secondary: "#181d22",
-	}),
-};
+// ============================================================================
+// Исполнители, альбомы и треки собираются автоматически из `public/temp/`
+// (см. scripts/vite-plugin-local-tracks.mjs): достаточно положить туда аудиофайлы
+// (можно с cover.jpg и .lrc рядом).
+// ============================================================================
 
 // ============================================================================
 // Исполнители
 // ============================================================================
-export const MOCK_ARTISTS = [
-	{
-		id: "a1000000-0000-0000-0000-000000000001",
-		name: "test",
-		bio: "Minimalist electronic and ambient textures recorded on analog tape.",
-		avatar: LOCAL_MEDIA["8юля"].cover,
-		accent: "#c56b4e",
-	},
-];
+export const MOCK_ARTISTS = localManifest.artists.map((artist) => ({
+	id: artist.id,
+	name: artist.name,
+	bio: "",
+	avatar: makeCoverImage(artist.avatar_path, artist.primary, artist.secondary, artist.name),
+	accent: artist.accent,
+}));
 
 // ============================================================================
 // Альбомы и релизы
 // ============================================================================
-export const MOCK_ALBUMS = [
-	{
-		id: "b2000000-0000-0000-0000-000000000001",
-		title: "test",
-		type: "album",
-		release_date: "2026-09-14",
-		cover: LOCAL_MEDIA["8юля"].cover,
-		accent: "#c56b4e",
-		artists: [{ id: "a1000000-0000-0000-0000-000000000001", name: "test" }],
-		track_count: 2,
-	},
-];
+export const MOCK_ALBUMS = localManifest.albums.map((album) => ({
+	id: album.id,
+	title: album.title,
+	type: album.type,
+	release_date: album.release_date,
+	cover: makeCoverImage(album.cover_path, album.primary, album.secondary, album.title),
+	accent: album.accent,
+	artists: album.artists,
+	track_count: album.track_count,
+}));
 
 // ============================================================================
 // Треки каталога (UUID, duration_ms, disc_no, track_no, explicit, artists[])
+// Длительность считается при сканировании; если формат не разобран (0) — плеер
+// определит её сам по метаданным аудио.
 // ============================================================================
-export const MOCK_TRACKS = [
-	{
-		id: "d4000000-0000-0000-0000-000000000001",
-		album_id: "b2000000-0000-0000-0000-000000000001",
-		title: "8юля (Local MP3 Test)",
-		disc_no: 1,
-		track_no: 1,
-		duration_ms: 0,
-		explicit: true,
-		cover: LOCAL_MEDIA["8юля"].cover,
-		accent: "#c56b4e",
-		audio_url: LOCAL_MEDIA["8юля"].audio_url,
-		lyrics_lrc_url: LOCAL_MEDIA["8юля"].lyrics_lrc_url,
-		artists: [
-			{
-				id: "a1000000-0000-0000-0000-000000000001",
-				name: "test",
-				role: "main",
-			},
-		],
-		lyrics_languages: [],
-	},
-	{
-		id: "d4000000-0000-0000-0000-000000000002",
-		album_id: "b2000000-0000-0000-0000-000000000001",
-		title: "дающие (Local MP3 Test)",
-		disc_no: 1,
-		track_no: 2,
-		duration_ms: 0,
-		explicit: true,
-		cover: LOCAL_MEDIA["дающие"].cover,
-		accent: "#7298b3",
-		audio_url: LOCAL_MEDIA["дающие"].audio_url,
-		lyrics_lrc_url: LOCAL_MEDIA["дающие"].lyrics_lrc_url,
-		artists: [
-			{
-				id: "a1000000-0000-0000-0000-000000000001",
-				name: "test",
-				role: "main",
-			},
-		],
-		lyrics_languages: [],
-	},
-];
+export const MOCK_TRACKS = localManifest.tracks.map((track) => ({
+	id: track.id,
+	album_id: track.album_id,
+	title: track.title,
+	disc_no: track.disc_no,
+	track_no: track.track_no,
+	duration_ms: track.duration_ms,
+	explicit: false,
+	cover: makeCoverImage(track.cover_path, track.primary, track.secondary, track.title),
+	accent: track.accent,
+	audio_url: buildMediaUrl(track.audio_path),
+	lyrics_lrc_url: buildMediaUrl(track.lyrics_path),
+	artists: track.artists,
+	lyrics_languages: [],
+}));
 
 // ============================================================================
 // Пользовательские плейлисты (`cover: null` — рендерит градиент через CollectionCover)
@@ -188,10 +142,7 @@ export const MOCK_PLAYLISTS = [
 		description: "",
 		cover: null,
 		accent: "#b89074",
-		track_ids: [
-			"d4000000-0000-0000-0000-000000000001",
-			"d4000000-0000-0000-0000-000000000002",
-		],
+		track_ids: MOCK_TRACKS.map((track) => track.id),
 	},
 ];
 
@@ -214,11 +165,6 @@ export function getAlbumById(id) {
 	return MOCK_ALBUMS.find((al) => al.id === id) ?? null;
 }
 
-/** Ищет плейлист по идентификатору */
-export function getPlaylistById(id) {
-	return MOCK_PLAYLISTS.find((pl) => pl.id === id) ?? null;
-}
-
 /** Возвращает треки альбома, отсортированные по диску и порядковому номеру */
 export function getTracksByAlbumId(albumId) {
 	return MOCK_TRACKS.filter((t) => t.album_id === albumId).sort(
@@ -231,9 +177,4 @@ export function getTracksByPlaylist(playlist, tracksPool = MOCK_TRACKS) {
 	if (!playlist) return [];
 	const byId = new Map(tracksPool.map((t) => [t.id, t]));
 	return playlist.track_ids.map((id) => byId.get(id)).filter(Boolean);
-}
-
-/** Возвращает список языковых дорожек текста песни по ID трека */
-export function getLyricsByTrackId(trackId) {
-	return MOCK_LYRICS[trackId] ?? [];
 }

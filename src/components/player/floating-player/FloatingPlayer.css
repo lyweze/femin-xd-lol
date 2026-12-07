@@ -26,8 +26,8 @@
 
 	&.is-mobile {
 		position: fixed;
-		bottom: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom, 0px) + 8px);
-		padding: 0 10px;
+		bottom: calc(var(--mobile-tabbar-total) + 8px);
+		padding: 0 12px;
 		z-index: 24;
 
 		> .player-capsule {
@@ -37,10 +37,14 @@
 			justify-content: space-between;
 			gap: 8px;
 			width: 100%;
-			max-width: 560px;
-			height: 62px;
+			max-width: 480px;
+			height: 60px;
 			padding: 0 8px 0 9px;
-			border-radius: 18px;
+			border-radius: 20px;
+			border: 1px solid rgba(255, 255, 255, 0.08);
+			box-shadow:
+				0 10px 30px rgba(0, 0, 0, 0.38),
+				inset 0 1px 0 rgba(255, 255, 255, 0.05);
 			overflow: hidden;
 		}
 	}
@@ -174,12 +178,12 @@
 
 		> .player-mobile-progress {
 			position: absolute;
-			left: 12px;
-			right: 12px;
+			left: 16px;
+			right: 16px;
 			bottom: 0;
 			height: 2px;
 			border-radius: 999px;
-			background-color: rgba(230, 227, 221, 0.12);
+			background-color: rgba(230, 227, 221, 0.1);
 			overflow: hidden;
 			pointer-events: none;
 

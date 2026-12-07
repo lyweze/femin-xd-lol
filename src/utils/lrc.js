@@ -5,17 +5,20 @@
 
 const LRC_TAG_REGEX = /^\[(ar|ti|al|au|by|la|re|ve|length):(.*)\]$/i;
 const LRC_OFFSET_REGEX = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
-const LRC_LINE_REGEX = /^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
+const LRC_LEADING_TIMESTAMPS_REGEX = /^((?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+)\s*(.*)$/;
+const LRC_TIMESTAMP_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
 
 /**
  * Парсит LRC или обычный текст в структурированный документ
  * `{ lines, synced, offsetMs, language }`.
+ * Поддерживает несколько таймкодов на одной строке (`[00:12.00][01:05.30] Припев`).
  */
 export function parseLrcDocument(raw) {
 	const rows = String(raw || "").split(/\r?\n/);
-	const lines = [];
+	const entries = [];
 	let offsetMs = 0;
 	let language = null;
+	let hasTimestamp = false;
 
 	for (const row of rows) {
 		const trimmed = row.trim();
@@ -38,23 +41,45 @@ export function parseLrcDocument(raw) {
 			continue;
 		}
 
-		const lineMatch = trimmed.match(LRC_LINE_REGEX);
+		const lineMatch = trimmed.match(LRC_LEADING_TIMESTAMPS_REGEX);
 		if (lineMatch) {
-			const min = Number(lineMatch[1]);
-			const sec = Number(lineMatch[2]);
-			const frac = lineMatch[3] ? Number(lineMatch[3].padEnd(3, "0")) : 0;
-			lines.push({
-				start_ms: min * 60000 + sec * 1000 + frac,
-				end_ms: null,
-				text: lineMatch[4],
-			});
+			const timestampsPart = lineMatch[1];
+			const text = lineMatch[2];
+			hasTimestamp = true;
+			LRC_TIMESTAMP_REGEX.lastIndex = 0;
+			let tsMatch;
+			while ((tsMatch = LRC_TIMESTAMP_REGEX.exec(timestampsPart)) !== null) {
+				const min = Number(tsMatch[1]);
+				const sec = Number(tsMatch[2]);
+				const frac = tsMatch[3] ? Number(tsMatch[3].padEnd(3, "0")) : 0;
+				entries.push({
+					order: entries.length,
+					start_ms: min * 60000 + sec * 1000 + frac,
+					end_ms: null,
+					text,
+				});
+			}
 		} else {
-			lines.push({ start_ms: 0, end_ms: null, text: trimmed });
+			entries.push({
+				order: entries.length,
+				start_ms: 0,
+				end_ms: null,
+				text: trimmed,
+			});
 		}
 	}
 
-	const synced = lines.some((line) => line.start_ms > 0);
-	return { lines, synced, offsetMs, language };
+	if (hasTimestamp) {
+		entries.sort((a, b) => a.start_ms - b.start_ms || a.order - b.order);
+	}
+
+	const lines = entries.map(({ start_ms, end_ms, text }) => ({
+		start_ms,
+		end_ms,
+		text,
+	}));
+
+	return { lines, synced: hasTimestamp, offsetMs, language };
 }
 
 /**

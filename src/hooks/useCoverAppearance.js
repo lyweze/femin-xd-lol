@@ -4,7 +4,6 @@ import {
 	getCachedCoverAppearance,
 	hexToRgbTuple,
 	loadCoverAppearance,
-	setRootAccent,
 } from "../utils/cover.js";
 
 // Страховочный таймер очистки старых слоёв на случай prefers-reduced-motion (когда onAnimationEnd не сработает)
@@ -53,7 +52,6 @@ export function useCoverAppearance(coverUrl, fallbackAccent = DEFAULT_ACCENT) {
 		loadCoverAppearance(coverUrl, safeFallback).then(
 			({ accentHex, accentRgb, ambientSrc }) => {
 				if (cancelled) return;
-				setRootAccent(accentHex);
 
 				const keyId = makeLayerKey(coverUrl, accentHex);
 				const uid = `layer-${nextLayerUid++}`;

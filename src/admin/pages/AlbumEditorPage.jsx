@@ -62,7 +62,16 @@ function AlbumEditorPage() {
 
 	const handlePublish = (withSchedule = false) =>
 		runAction(async () => {
-			await publish(withSchedule && scheduleDate ? scheduleDate : null);
+			let publishedAtIso = null;
+			if (withSchedule && scheduleDate) {
+				const parsed = new Date(scheduleDate);
+				if (Number.isNaN(parsed.getTime())) {
+					throw new Error("Некорректная дата отложенной публикации.");
+				}
+				// Бэкенд ожидает RFC 3339 (`format: date-time`) с часовым поясом
+				publishedAtIso = parsed.toISOString();
+			}
+			await publish(publishedAtIso);
 			setScheduleDate("");
 		}, "Не удалось опубликовать альбом.");
 

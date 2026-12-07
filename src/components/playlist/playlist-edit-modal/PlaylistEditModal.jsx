@@ -3,7 +3,7 @@
 // Переиспользует `ModalDialog` и `CoverDropField`.
 // ============================================================================
 import { useMemo, useState } from "react";
-import { usePlayerState } from "../../../context/playerContexts.js";
+import { useLibraryState } from "../../../context/playerContexts.js";
 import { formatArtistNames } from "../../../utils/format.js";
 import CollectionCover from "../../shared/collection-cover/CollectionCover.jsx";
 import CoverDropField from "../../shared/cover-drop-field/CoverDropField.jsx";
@@ -12,7 +12,7 @@ import ModalDialog from "../../shared/modal-dialog/ModalDialog.jsx";
 import "./PlaylistEditModal.css";
 
 function PlaylistEditForm({ mode, playlist, onSave, onDelete, onClose }) {
-	const { catalogTracks } = usePlayerState();
+	const { catalogTracks } = useLibraryState();
 
 	const [title, setTitle] = useState(playlist?.title ?? "");
 	const [description, setDescription] = useState(playlist?.description ?? "");
@@ -47,13 +47,20 @@ function PlaylistEditForm({ mode, playlist, onSave, onDelete, onClose }) {
 		});
 	}, [catalogTracks, trackIds, trackFilter]);
 
-	const moveTrack = (idx, delta) => {
-		const nextIdx = idx + delta;
-		if (nextIdx < 0 || nextIdx >= trackIds.length) return;
+	const moveTrack = (selectedIdx, delta) => {
+		const targetSelectedIdx = selectedIdx + delta;
+		if (targetSelectedIdx < 0 || targetSelectedIdx >= selectedTracks.length) return;
+		const fromTrackId = selectedTracks[selectedIdx]?.id;
+		const toTrackId = selectedTracks[targetSelectedIdx]?.id;
+		if (!fromTrackId || !toTrackId) return;
+
 		setTrackIds((prev) => {
+			const fromIdx = prev.indexOf(fromTrackId);
+			const toIdx = prev.indexOf(toTrackId);
+			if (fromIdx === -1 || toIdx === -1) return prev;
 			const next = [...prev];
-			const [moved] = next.splice(idx, 1);
-			next.splice(nextIdx, 0, moved);
+			const [moved] = next.splice(fromIdx, 1);
+			next.splice(toIdx, 0, moved);
 			return next;
 		});
 	};
@@ -201,7 +208,7 @@ function PlaylistEditForm({ mode, playlist, onSave, onDelete, onClose }) {
 					</ul>
 				)}
 
-				{catalogTracks.length > trackIds.length && (
+				{catalogTracks.length > selectedTracks.length && (
 					<div className="pl-modal-catalog">
 						<div className="pl-modal-tracks-head">
 							<span>Add from catalog</span>

@@ -22,21 +22,18 @@ export function useSidebar(defaultOpen = true) {
 		readStorageJson(STORAGE_KEY, defaultOpen, isBoolean),
 	);
 
-	const updateState = useCallback((updater) => {
-		setIsOpen((prev) => {
-			const next = typeof updater === "function" ? updater(prev) : updater;
-			writeStorageJson(STORAGE_KEY, next);
-			return next;
-		});
-	}, []);
+	useEffect(() => {
+		writeStorageJson(STORAGE_KEY, isOpen);
+	}, [isOpen]);
 
-	const toggle = useCallback(() => updateState((prev) => !prev), [updateState]);
-	const open = useCallback(() => updateState(true), [updateState]);
-	const close = useCallback(() => updateState(false), [updateState]);
+	const toggle = useCallback(() => setIsOpen((prev) => !prev), []);
+	const open = useCallback(() => setIsOpen(true), []);
+	const close = useCallback(() => setIsOpen(false), []);
 
 	useEffect(() => {
 		const onKeyDown = (e) => {
 			if (
+				!e.defaultPrevented &&
 				(e.metaKey || e.ctrlKey) &&
 				!e.altKey &&
 				!e.shiftKey &&

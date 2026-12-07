@@ -3,6 +3,7 @@
 // ============================================================================
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import localTracks from "./scripts/vite-plugin-local-tracks.mjs";
 
 // https://vite.dev/config/
 export default defineConfig(({ command, isPreview }) => {
@@ -10,7 +11,7 @@ export default defineConfig(({ command, isPreview }) => {
 	const customOutDir = process.env.VITE_OUT_DIR;
 
 	return {
-		plugins: [react()],
+		plugins: [react(), localTracks()],
 		// Для `vite dev` корень `/`, для `gh-pages` префикс `/femin-xd-lol/`,
 		// для портативных и клиентских сборок можно переопределить через `VITE_BASE`.
 		base: customBase ?? (command === "serve" && !isPreview ? "/" : "/femin-xd-lol/"),

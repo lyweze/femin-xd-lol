@@ -29,9 +29,29 @@ function AlbumTracklistCard({
 
 	const [draggedTrackId, setDraggedTrackId] = useState(null);
 	const [dragOverTrackId, setDragOverTrackId] = useState(null);
+	const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
 	const defaultArtistId = albumArtists?.[0]?.id || allArtists[0]?.id || "";
 	const effectiveTrackArtistId = selectedTrackArtistId || defaultArtistId;
+
+	const handleToggleExplicit = async (track) => {
+		onError?.(null);
+		try {
+			await onUpdateTrack(track.id, { explicit: !track.explicit });
+		} catch (err) {
+			onError?.(err?.message || "Не удалось обновить параметры трека.");
+		}
+	};
+
+	const handleConfirmRemove = async (trackId) => {
+		onError?.(null);
+		try {
+			await onRemoveTrack(trackId);
+			setConfirmDeleteId(null);
+		} catch (err) {
+			onError?.(err?.message || "Не удалось удалить трек.");
+		}
+	};
 
 	const handleAddTrack = async (e) => {
 		e.preventDefault();
@@ -157,6 +177,10 @@ function AlbumTracklistCard({
 								setDragOverTrackId(track.id);
 							}}
 							onDragLeave={() => setDragOverTrackId(null)}
+							onDragEnd={() => {
+								setDraggedTrackId(null);
+								setDragOverTrackId(null);
+							}}
 							onDrop={() => handleDropOnTrack(track.id)}
 							className={`admin-track-item ${dragOverTrackId === track.id ? "is-drag-over" : ""}`}
 						>
@@ -166,7 +190,7 @@ function AlbumTracklistCard({
 										⋮⋮
 									</span>
 									<span className="admin-track-pos">
-										D{track.disc_no} • #{idx + 1}
+										D{track.disc_no} • #{track.track_no || idx + 1}
 									</span>
 									<strong>{track.title}</strong>
 									{track.explicit && <span className="admin-file-chip">E</span>}
@@ -181,9 +205,7 @@ function AlbumTracklistCard({
 									<button
 										type="button"
 										className="admin-btn admin-btn-ghost admin-btn-sm"
-										onClick={() =>
-											onUpdateTrack(track.id, { explicit: !track.explicit })
-										}
+										onClick={() => handleToggleExplicit(track)}
 									>
 										{track.explicit ? "Unset E" : "Mark E"}
 									</button>
@@ -196,13 +218,32 @@ function AlbumTracklistCard({
 										Lyrics ({track.lyrics_languages?.length || 0})
 									</button>
 
-									<button
-										type="button"
-										className="admin-btn admin-btn-danger admin-btn-sm"
-										onClick={() => onRemoveTrack(track.id)}
-									>
-										Delete
-									</button>
+									{confirmDeleteId === track.id ? (
+										<>
+											<button
+												type="button"
+												className="admin-btn admin-btn-danger admin-btn-sm"
+												onClick={() => handleConfirmRemove(track.id)}
+											>
+												Confirm
+											</button>
+											<button
+												type="button"
+												className="admin-btn admin-btn-ghost admin-btn-sm"
+												onClick={() => setConfirmDeleteId(null)}
+											>
+												Cancel
+											</button>
+										</>
+									) : (
+										<button
+											type="button"
+											className="admin-btn admin-btn-danger admin-btn-sm"
+											onClick={() => setConfirmDeleteId(track.id)}
+										>
+											Delete
+										</button>
+									)}
 								</div>
 							</div>
 

@@ -1,9 +1,10 @@
 // ============================================================================
 // Боковая панель навигации и плейлистов (`Sidebar` для десктопа и планшетов)
 // ============================================================================
+import { useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../../context/authContext.js";
-import { usePlayerState } from "../../../context/playerContexts.js";
+import { useLibraryState } from "../../../context/playerContexts.js";
 import { getAccountSummary } from "../../../utils/format.js";
 import { EditIcon, PlusIcon, SidebarIcon } from "../../shared/icons/Icons.jsx";
 import "./Sidebar.css";
@@ -16,7 +17,12 @@ const MAIN_NAV_ITEMS = [
 
 function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
 	const { user, isAdmin, openAccountModal } = useAuth();
-	const { likedIds, playlists } = usePlayerState();
+	const { likedIds, playlists, catalogTracks } = useLibraryState();
+
+	const likedCount = useMemo(() => {
+		const existingIds = new Set(catalogTracks.map((t) => t.id));
+		return likedIds.filter((id) => existingIds.has(id)).length;
+	}, [likedIds, catalogTracks]);
 
 	// Когда сайдбар свёрнут в ширину 0, исключаем ссылки из порядка Tab-навигации
 	const interactiveTabIndex = isOpen ? undefined : -1;
@@ -84,8 +90,8 @@ function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
 								tabIndex={interactiveTabIndex}
 							>
 								<span>Favourites</span>
-								{likedIds.length > 0 && (
-									<em className="sidebar-count">{likedIds.length}</em>
+								{likedCount > 0 && (
+									<em className="sidebar-count">{likedCount}</em>
 								)}
 							</NavLink>
 						</li>

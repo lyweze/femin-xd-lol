@@ -3,13 +3,29 @@
 // До подключения бэкенда работает OpenAPI-мок (`VITE_USE_MOCK_ADMIN !== "false"`).
 // Для переключения на реальный сервер достаточно задать VITE_USE_MOCK_ADMIN=false.
 // ============================================================================
-import { createAdminMockApi } from "./adminMockAdapter.js";
 
 const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN ?? "";
 const BASE_URL = `${API_ORIGIN}/admin/v1`;
 
 /** Флаг активности встроенного OpenAPI-мока вместо реального HTTP-сервера */
 export const IS_MOCK_ADMIN_MODE = import.meta.env?.VITE_USE_MOCK_ADMIN !== "false";
+
+const FALLBACK_MIME_BY_EXT = {
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	png: "image/png",
+	webp: "image/webp",
+	flac: "audio/flac",
+	mp3: "audio/mpeg",
+	wav: "audio/wav",
+	m4a: "audio/mp4",
+};
+
+function resolveBinaryContentType(file) {
+	if (file?.type) return file.type;
+	const ext = String(file?.name || "").split(".").pop()?.toLowerCase() || "";
+	return FALLBACK_MIME_BY_EXT[ext] || "application/octet-stream";
+}
 
 /**
  * Типизированная ошибка Admin API с HTTP-статусом и машинным кодом (например `CONFLICT`, `VALIDATION_ERROR`).
@@ -44,7 +60,7 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
 	const requestHeaders = { ...headers };
 
 	if (isBinary) {
-		if (body.type) requestHeaders["Content-Type"] = body.type;
+		requestHeaders["Content-Type"] = resolveBinaryContentType(body);
 	} else if (body !== undefined) {
 		requestHeaders["Content-Type"] = "application/json";
 	}
@@ -64,13 +80,20 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
 		return null;
 	}
 
-	const data = await response.json().catch(() => ({}));
-
 	if (!response.ok) {
+		const data = await response.json().catch(() => ({}));
 		throw new AdminApiError(response.status, data.code, data.message);
 	}
 
-	return data;
+	try {
+		return await response.json();
+	} catch {
+		throw new AdminApiError(
+			response.status,
+			"INVALID_RESPONSE",
+			"Сервер вернул некорректный JSON-ответ.",
+		);
+	}
 }
 
 const liveAdminApi = {
@@ -122,9 +145,14 @@ const liveAdminApi = {
 	// --- Тексты песен ---
 	listTrackLyrics: (trackId) => request(`/tracks/${trackId}/lyrics`),
 	putTrackLyrics: (trackId, language, body) =>
-		request(`/tracks/${trackId}/lyrics/${language}`, { method: "PUT", body }),
+		request(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
+			method: "PUT",
+			body,
+		}),
 	deleteTrackLyrics: (trackId, language) =>
-		request(`/tracks/${trackId}/lyrics/${language}`, { method: "DELETE" }),
+		request(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
+			method: "DELETE",
+		}),
 
 	// --- Пользователи и роли ---
 	listUsers: (params) => request(`/users${buildQuery(params)}`),
@@ -133,7 +161,26 @@ const liveAdminApi = {
 		request(`/users/${userId}/role`, { method: "PUT", body: { role } }),
 };
 
+// Мок-адаптер загружается динамически и не попадает в сетевой трафик live-режима
+let mockApiPromise = null;
+function loadMockAdminApi() {
+	if (!mockApiPromise) {
+		mockApiPromise = import("./adminMockAdapter.js").then(({ createAdminMockApi }) =>
+			createAdminMockApi(AdminApiError),
+		);
+	}
+	return mockApiPromise;
+}
+
+const lazyMockAdminApi = Object.fromEntries(
+	Object.keys(liveAdminApi).map((method) => [
+		method,
+		async (...args) => {
+			const api = await loadMockAdminApi();
+			return api[method](...args);
+		},
+	]),
+);
+
 /** Активный экземпляр Admin API (мок или боевой HTTP-клиент) */
-export const adminApi = IS_MOCK_ADMIN_MODE
-	? createAdminMockApi(AdminApiError)
-	: liveAdminApi;
+export const adminApi = IS_MOCK_ADMIN_MODE ? lazyMockAdminApi : liveAdminApi;

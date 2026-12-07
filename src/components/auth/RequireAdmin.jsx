@@ -3,6 +3,7 @@
 // ============================================================================
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/authContext.js";
+import "./RequireAdmin.css";
 
 /**
  * Пропускает пользователей с ролью `admin`, иначе показывает заглушку 403.
@@ -20,7 +21,7 @@ export function RequireAdmin({ children }) {
 				<p>
 					Эта область доступна только пользователям с ролью <code>admin</code>.
 				</p>
-				<Link to="/" className="admin-btn admin-btn-primary">
+				<Link to="/" className="admin-forbidden-action">
 					Вернуться в плеер
 				</Link>
 			</div>

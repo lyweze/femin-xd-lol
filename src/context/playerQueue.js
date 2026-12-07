@@ -10,19 +10,22 @@ let nextQueueUid = 1;
 /**
  * Создаёт уникальный элемент очереди (`source`: `"context"` | `"manual"`).
  */
-export function createQueueEntry(track, source = "context") {
+export function createQueueEntry(track, source = "context", order = null) {
 	return {
 		uid: `q-${nextQueueUid++}`,
 		track,
 		source,
+		order,
 	};
 }
 
 /**
- * Преобразует массив треков каталога в список слотов очереди.
+ * Преобразует массив треков каталога в список слотов очереди, сохраняя исходный порядок (`order`).
  */
 export function buildQueueFromTracks(tracks = [], source = "context") {
-	return tracks.filter(Boolean).map((track) => createQueueEntry(track, source));
+	return tracks
+		.filter(Boolean)
+		.map((track, idx) => createQueueEntry(track, source, source === "context" ? idx : null));
 }
 
 /**
@@ -35,6 +38,48 @@ export function shuffleList(list) {
 		[copy[i], copy[j]] = [copy[j], copy[i]];
 	}
 	return copy;
+}
+
+/**
+ * Перемешивает предстоящие контекстные треки после `currentIndex`,
+ * сохраняя текущий трек, историю и добавленные вручную (`manual`) слоты наверху.
+ */
+export function shuffleUpcomingQueue(queue, currentIndex) {
+	if (!queue.length) return queue;
+	const splitAt = currentIndex >= 0 ? currentIndex + 1 : 0;
+	const prefix = queue.slice(0, splitAt);
+	const upcoming = queue.slice(splitAt);
+	const manual = upcoming.filter((entry) => entry.source === "manual");
+	const context = upcoming.filter((entry) => entry.source !== "manual");
+	return [...prefix, ...manual, ...shuffleList(context)];
+}
+
+/**
+ * Восстанавливает исходный порядок предстоящих контекстных треков после выключения Shuffle.
+ */
+export function unshuffleUpcomingQueue(queue, currentIndex) {
+	if (!queue.length) return queue;
+	const splitAt = currentIndex >= 0 ? currentIndex + 1 : 0;
+	const prefix = queue.slice(0, splitAt);
+	const upcoming = queue.slice(splitAt);
+	const manual = upcoming.filter((entry) => entry.source === "manual");
+	const context = upcoming
+		.filter((entry) => entry.source !== "manual")
+		.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+	return [...prefix, ...manual, ...context];
+}
+
+/**
+ * Проверяет, соответствует ли контекстная часть текущей очереди переданному списку треков.
+ */
+export function isSameQueueContext(queue, tracks) {
+	if (!Array.isArray(tracks) || tracks.length === 0) return false;
+	const contextIds = queue
+		.filter((entry) => entry.source !== "manual")
+		.map((entry) => entry.track?.id);
+	if (contextIds.length !== tracks.length) return false;
+	const expectedSet = new Set(tracks.map((t) => t?.id));
+	return contextIds.every((id) => expectedSet.has(id));
 }
 
 /**
@@ -132,7 +177,6 @@ export function clearUpcomingEntries(queue, currentIndex) {
 export function pickNextQueueOutcome({
 	queue,
 	currentIndex,
-	isShuffle,
 	repeatMode,
 	autoAdvanced,
 }) {
@@ -145,17 +189,6 @@ export function pickNextQueueOutcome({
 	}
 
 	const safeIdx = currentIndex >= 0 && currentIndex < queue.length ? currentIndex : 0;
-
-	// Если сразу после текущего трека стоит добавленный вручную («Play Next»), отдаём ему приоритет даже при Shuffle
-	const immediateNext = queue[safeIdx + 1];
-	if (isShuffle && immediateNext?.source !== "manual") {
-		let randIdx = safeIdx;
-		while (randIdx === safeIdx) {
-			randIdx = Math.floor(Math.random() * queue.length);
-		}
-		return { action: "select", index: randIdx };
-	}
-
 	const nextIdx = safeIdx + 1;
 	if (nextIdx < queue.length) {
 		return { action: "select", index: nextIdx };
@@ -190,6 +223,16 @@ export function pickPrevQueueOutcome({
 	return { action: "select", index: prevIdx };
 }
 
+function areTrackArtistsEqual(a = [], b = []) {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) {
+		if (a[i]?.id !== b[i]?.id || a[i]?.name !== b[i]?.name || a[i]?.role !== b[i]?.role) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /**
  * Синхронизирует снимок локальных треков в активной очереди (обновляет гидрированные
  * `audio_url` / `cover` / метаданные и удаляет слоты удалённых локальных треков).
@@ -215,8 +258,10 @@ export function reconcileQueueWithLocalTracks(queueState, localTracks) {
 			entry.track.audio_url !== latest.audio_url ||
 			entry.track.cover !== latest.cover ||
 			entry.track.title !== latest.title ||
+			entry.track.album_title !== latest.album_title ||
 			entry.track.duration_ms !== latest.duration_ms ||
-			entry.track.explicit !== latest.explicit
+			entry.track.explicit !== latest.explicit ||
+			!areTrackArtistsEqual(entry.track.artists, latest.artists)
 		) {
 			changed = true;
 			nextItems.push({ ...entry, track: latest });

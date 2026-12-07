@@ -11,6 +11,7 @@ import { AuthProvider } from "./context/AuthContext.jsx";
 import { PlayerProvider } from "./context/PlayerContext.jsx";
 import AccountEditModal from "./components/auth/AccountEditModal.jsx";
 import { RequireAdmin } from "./components/auth/RequireAdmin.jsx";
+import ErrorBoundary from "./components/shared/ErrorBoundary.jsx";
 
 import PlayerLayout from "./components/layout/PlayerLayout.jsx";
 import MainPage from "./components/pages/main-page/MainPage.jsx";
@@ -49,9 +50,11 @@ function App() {
 							path="/admin/*"
 							element={
 								<RequireAdmin>
-									<Suspense fallback={null}>
-										<AdminLayout />
-									</Suspense>
+									<ErrorBoundary title="Failed to load Admin Studio">
+										<Suspense fallback={null}>
+											<AdminLayout />
+										</Suspense>
+									</ErrorBoundary>
 								</RequireAdmin>
 							}
 						/>

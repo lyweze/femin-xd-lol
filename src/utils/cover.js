@@ -301,10 +301,11 @@ export function loadCoverAppearance(coverUrl, fallbackAccent = DEFAULT_ACCENT) {
 /**
  * Безопасный обработчик `onError` для `<img>`: подменяет отсутствующий локальный файл
  * на встроенную SVG-заглушку соответствующего размера (с защитой от зацикливания).
+ * Возвращает `true`, если заглушка применена, и `false`, если подменить нечем.
  */
 export function handleCoverError(e, image, size = "medium") {
 	const img = e.currentTarget;
-	if (img.dataset.fallbackApplied) return;
+	const currentSrc = img.getAttribute("src") || "";
 
 	const fallback =
 		size === "small"
@@ -313,10 +314,13 @@ export function handleCoverError(e, image, size = "medium") {
 				? image?.fallback_large_url
 				: image?.fallback_medium_url;
 
-	if (fallback) {
-		img.dataset.fallbackApplied = "1";
-		img.src = fallback;
+	if (!fallback || currentSrc === fallback || img.dataset.fallbackSrc === fallback) {
+		return false;
 	}
+
+	img.dataset.fallbackSrc = fallback;
+	img.src = fallback;
+	return true;
 }
 
 const ALLOWED_COVER_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);

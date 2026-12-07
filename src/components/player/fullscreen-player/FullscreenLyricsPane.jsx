@@ -63,7 +63,7 @@ function FullscreenLyricsPane({
 			top: targetTop,
 			behavior: prefersReduced ? "auto" : "smooth",
 		});
-	}, [activeLineIndex, isFullscreenOpen]);
+	}, [activeLineIndex, activeLyrics, isFullscreenOpen]);
 
 	const handleManualScrollIntent = () => {
 		manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
@@ -74,17 +74,22 @@ function FullscreenLyricsPane({
 	return (
 		<section className="fs-lyrics-pane" aria-label="Track lyrics">
 			{lyricsItems.length > 1 && (
-				<div className="fs-lyrics-langs" role="tablist">
-					{lyricsItems.map((item) => (
-						<button
-							key={item.language}
-							type="button"
-							className={`fs-pill-btn ${item.language === activeLyrics.language ? "is-active" : ""}`}
-							onClick={() => onSelectLang(item.language)}
-						>
-							{item.language.toUpperCase()}
-						</button>
-					))}
+				<div className="fs-lyrics-langs" role="tablist" aria-label="Lyrics language">
+					{lyricsItems.map((item) => {
+						const isSelected = item.language === activeLyrics.language;
+						return (
+							<button
+								key={item.language}
+								type="button"
+								role="tab"
+								aria-selected={isSelected}
+								className={`fs-pill-btn ${isSelected ? "is-active" : ""}`}
+								onClick={() => onSelectLang(item.language)}
+							>
+								{item.language.toUpperCase()}
+							</button>
+						);
+					})}
 				</div>
 			)}
 
@@ -97,19 +102,32 @@ function FullscreenLyricsPane({
 				{activeLyrics.lines.map((line, idx) => {
 					const isActive = activeLyrics.synced && idx === activeLineIndex;
 					const isPassed = activeLyrics.synced && idx < activeLineIndex;
+					const handleSeekLine = () => {
+						if (!activeLyrics.synced) return;
+						manualScrollUntilRef.current = 0;
+						onSeekToMs(
+							Math.max(0, line.start_ms - (activeLyrics.offset_ms || 0)),
+						);
+					};
 
 					return (
 						<p
 							key={`${activeLyrics.language}-${idx}`}
 							ref={isActive ? activeLineRef : undefined}
 							className={`fs-lyrics-line ${!activeLyrics.synced ? "is-static" : ""} ${isActive ? "is-active" : ""} ${isPassed ? "is-passed" : ""}`}
-							onClick={() => {
-								if (!activeLyrics.synced) return;
-								manualScrollUntilRef.current = 0;
-								onSeekToMs(
-									Math.max(0, line.start_ms - (activeLyrics.offset_ms || 0)),
-								);
-							}}
+							role={activeLyrics.synced ? "button" : undefined}
+							tabIndex={activeLyrics.synced ? 0 : undefined}
+							onClick={activeLyrics.synced ? handleSeekLine : undefined}
+							onKeyDown={
+								activeLyrics.synced
+									? (e) => {
+											if (e.key === "Enter" || e.key === " ") {
+												e.preventDefault();
+												handleSeekLine();
+											}
+										}
+									: undefined
+							}
 						>
 							{Array.isArray(line.words) && line.words.length > 0
 								? line.words.map((word, wIdx) => {

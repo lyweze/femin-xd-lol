@@ -3,8 +3,8 @@
 // Поддерживает ручной построчный ввод таймкодов и быстрый импорт LRC-формата.
 // ============================================================================
 import { useState } from "react";
-import { formatLyricsAsLrc } from "../../utils/lrc.js";
-import { buildInitialLyricsLines, parseLrcText } from "../utils/albumHelpers.js";
+import { formatLyricsAsLrc, parseLrcDocument } from "../../utils/lrc.js";
+import { buildInitialLyricsLines } from "../utils/albumHelpers.js";
 
 function LyricsEditorForm({
 	initialLang,
@@ -39,13 +39,18 @@ function LyricsEditorForm({
 
 	/** Раскладывает вставленный LRC/обычный текст по строкам редактора */
 	const handleImportLrc = () => {
-		const parsed = parseLrcText(lrcDraft);
-		if (parsed.length === 0) return;
-		const hasTimestamps = parsed.some((l) => l.start_ms > 0);
-		setSynced(hasTimestamps);
-		setSource(hasTimestamps ? "lrc" : "manual");
+		const doc = parseLrcDocument(lrcDraft);
+		if (doc.lines.length === 0) return;
+		setSynced(doc.synced);
+		setSource(doc.synced ? "lrc" : "manual");
+		if (doc.offsetMs) {
+			setOffsetMs(doc.offsetMs);
+		}
+		if (doc.language && !currentLyrics) {
+			setLangInput(doc.language);
+		}
 		setLines(
-			parsed.map((l) => ({
+			doc.lines.map((l) => ({
 				start_ms: l.start_ms,
 				end_ms: "",
 				text: l.text,
@@ -55,10 +60,13 @@ function LyricsEditorForm({
 	};
 
 	const handleDownloadLrc = () => {
+		const safeOffset = Number.isFinite(Number(offsetMs))
+			? Math.trunc(Number(offsetMs))
+			: 0;
 		const content = formatLyricsAsLrc({
 			language: langInput.trim().toLowerCase() || "ru",
 			synced,
-			offset_ms: Number(offsetMs) || 0,
+			offset_ms: safeOffset,
 			lines: lines.filter((l) => String(l.text || "").trim().length > 0),
 		});
 		const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -67,7 +75,8 @@ function LyricsEditorForm({
 		link.href = url;
 		link.download = "lyrics.lrc";
 		link.click();
-		URL.revokeObjectURL(url);
+		// Откладываем освобождение URL, чтобы браузер успел инициировать загрузку
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 	};
 
 	const handleSubmit = async (e) => {
@@ -78,16 +87,46 @@ function LyricsEditorForm({
 			return;
 		}
 
-		const cleanLines = lines
-			.map((l) => ({
-				start_ms: synced ? Math.max(0, Number(l.start_ms) || 0) : 0,
-				end_ms:
-					synced && l.end_ms !== "" && l.end_ms !== null
-						? Math.max(0, Number(l.end_ms))
-						: null,
-				text: String(l.text || "").trim(),
-			}))
-			.filter((l) => l.text.length > 0);
+		const parsedOffset = Number(offsetMs);
+		if (!Number.isFinite(parsedOffset)) {
+			onValidationError("Offset (ms) должен быть корректным числом.");
+			return;
+		}
+
+		const cleanLines = [];
+		for (let idx = 0; idx < lines.length; idx += 1) {
+			const l = lines[idx];
+			const text = String(l.text || "").trim();
+			if (!text) continue;
+
+			let startMs = 0;
+			let endMs = null;
+			if (synced) {
+				const rawStart = l.start_ms === "" || l.start_ms === null ? 0 : Number(l.start_ms);
+				if (!Number.isFinite(rawStart) || rawStart < 0) {
+					onValidationError(`Некорректный start_ms в строке #${idx + 1}.`);
+					return;
+				}
+				startMs = Math.trunc(rawStart);
+
+				if (l.end_ms !== "" && l.end_ms !== null && l.end_ms !== undefined) {
+					const rawEnd = Number(l.end_ms);
+					if (!Number.isFinite(rawEnd) || rawEnd < 0) {
+						onValidationError(`Некорректный end_ms в строке #${idx + 1}.`);
+						return;
+					}
+					endMs = Math.trunc(rawEnd);
+					if (endMs < startMs) {
+						onValidationError(
+							`В строке #${idx + 1} значение end_ms (${endMs}) меньше start_ms (${startMs}).`,
+						);
+						return;
+					}
+				}
+			}
+
+			cleanLines.push({ start_ms: startMs, end_ms: endMs, text });
+		}
 
 		if (cleanLines.length === 0) {
 			onValidationError("Добавьте хотя бы одну непустую строку текста.");
@@ -97,7 +136,7 @@ function LyricsEditorForm({
 		onValidationError(null);
 		await onSave(lang, {
 			synced,
-			offset_ms: Number(offsetMs) || 0,
+			offset_ms: Math.trunc(parsedOffset),
 			source: source.trim() || "manual",
 			lines: cleanLines,
 		});

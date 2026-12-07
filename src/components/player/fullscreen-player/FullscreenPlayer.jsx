@@ -4,7 +4,12 @@
 // ============================================================================
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import {
+	useLibraryState,
+	usePlaybackState,
+	usePlayerActions,
+	usePlayerUiState,
+} from "../../../context/playerContexts.js";
 import { useSwipeToDismiss } from "../../../hooks/useSwipeToDismiss.js";
 import { musicApi } from "../../../api/musicApi.js";
 import { handleCoverError } from "../../../utils/cover.js";
@@ -31,17 +36,9 @@ const shouldIgnoreSwipeTarget = (target) =>
 
 function FullscreenPlayerContent({ isMobile }) {
 	const navigate = useNavigate();
-	const {
-		currentTrack,
-		isPlaying,
-		likedIds,
-		lyricsByTrack,
-		fullscreenPhase,
-		fullscreenPane,
-		isFullscreenOpen,
-		volume,
-		isMuted,
-	} = usePlayerState();
+	const { likedIds, lyricsByTrack } = useLibraryState();
+	const { currentTrack, isPlaying, volume, isMuted } = usePlaybackState();
+	const { fullscreenPhase, fullscreenPane, isFullscreenOpen } = usePlayerUiState();
 	const {
 		seekToMs,
 		closeFullscreen,
@@ -62,6 +59,8 @@ function FullscreenPlayerContent({ isMobile }) {
 	const [langSelection, setLangSelection] = useState(null);
 	// Отмечаем ручное переключение панелей («текст / очередь ↔ обложка»), чтобы проигрывать анимацию смены вида без конфликта с открытием модалки
 	const [hasToggledView, setHasToggledView] = useState(false);
+	// Сохраняем точку отпускания свайпа вниз, чтобы анимация закрытия продолжалась без скачка к 0px
+	const [exitOrigin, setExitOrigin] = useState(null);
 
 	const handleToggleLyricsView = useCallback(() => {
 		setHasToggledView(true);
@@ -78,9 +77,21 @@ function FullscreenPlayerContent({ isMobile }) {
 		setFullscreenPane("cover");
 	}, [setFullscreenPane]);
 
-	const handleSwipeDismiss = useCallback(() => {
-		closeFullscreen();
-	}, [closeFullscreen]);
+	const handleSwipeDismiss = useCallback(
+		(finalOffsetY = 0) => {
+			if (finalOffsetY > 0) {
+				setExitOrigin({
+					y: Math.round(finalOffsetY),
+					opacity: Math.max(0.45, 1 - finalOffsetY / 560),
+					scale: Math.max(0.95, 1 - finalOffsetY / 3600),
+				});
+			} else {
+				setExitOrigin(null);
+			}
+			closeFullscreen();
+		},
+		[closeFullscreen],
+	);
 
 	const { dragOffsetY, isSwiping, touchHandlers } = useSwipeToDismiss({
 		enabled: isMobile,
@@ -125,10 +136,17 @@ function FullscreenPlayerContent({ isMobile }) {
 
 	const swipeInlineStyle = isSwiping
 		? {
-				transform: `translate3d(0, ${dragOffsetY}px, 0)`,
-				opacity: Math.max(0.45, 1 - dragOffsetY / 520),
+				transform: `translate3d(0, ${dragOffsetY}px, 0) scale(${Math.max(0.95, 1 - dragOffsetY / 3600)})`,
+				opacity: Math.max(0.45, 1 - dragOffsetY / 560),
+				borderRadius: `${Math.min(28, Math.round(dragOffsetY * 0.28))}px ${Math.min(28, Math.round(dragOffsetY * 0.28))}px 0 0`,
 			}
-		: undefined;
+		: fullscreenPhase === "closing" && exitOrigin
+			? {
+					"--fs-exit-from-y": `${exitOrigin.y}px`,
+					"--fs-exit-from-opacity": String(exitOrigin.opacity),
+					"--fs-exit-from-scale": String(exitOrigin.scale),
+				}
+			: undefined;
 
 	return (
 		<div
@@ -227,7 +245,7 @@ function FullscreenPlayerContent({ isMobile }) {
 					>
 						{currentTrack.cover?.large_url && (
 							<img
-								key={currentTrack.id}
+								key={`${currentTrack.id}-${currentTrack.cover.large_url}`}
 								className="fs-artwork"
 								src={currentTrack.cover.large_url}
 								alt={currentTrack.title}
@@ -340,7 +358,8 @@ function FullscreenPlayerContent({ isMobile }) {
  * размонтированным, пока модалка полностью закрыта.
  */
 function FullscreenPlayer({ isMobile = false }) {
-	const { currentTrack, isFullscreenMounted } = usePlayerState();
+	const { currentTrack } = usePlaybackState();
+	const { isFullscreenMounted } = usePlayerUiState();
 	if (!currentTrack || !isFullscreenMounted) return null;
 	return <FullscreenPlayerContent isMobile={isMobile} />;
 }

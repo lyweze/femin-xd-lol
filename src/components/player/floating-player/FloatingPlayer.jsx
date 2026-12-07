@@ -3,9 +3,11 @@
 // Адаптивна: 3-колоночная на десктопе и эргономичный мини-плеер на мобильных
 // ============================================================================
 import {
+	useLibraryState,
+	usePlaybackState,
 	usePlayerActions,
-	usePlayerState,
 	usePlayerTime,
+	usePlayerUiState,
 } from "../../../context/playerContexts.js";
 import { handleCoverError } from "../../../utils/cover.js";
 import { formatArtistNames } from "../../../utils/format.js";
@@ -62,7 +64,7 @@ function MobileFloatingBar({
 					<span className="player-mobile-cover-wrap">
 						{currentTrack.cover?.small_url && (
 							<img
-								key={currentTrack.id}
+								key={`${currentTrack.id}-${currentTrack.cover.small_url}`}
 								className="player-cover"
 								src={currentTrack.cover.small_url}
 								alt=""
@@ -145,7 +147,7 @@ function DesktopFloatingBar({
 					>
 						{currentTrack.cover?.small_url && (
 							<img
-								key={currentTrack.id}
+								key={`${currentTrack.id}-${currentTrack.cover.small_url}`}
 								className="player-cover"
 								src={currentTrack.cover.small_url}
 								alt={currentTrack.title}
@@ -231,16 +233,9 @@ function DesktopFloatingBar({
 }
 
 function FloatingPlayer({ isMobile = false }) {
-	const {
-		currentTrack,
-		isPlaying,
-		likedIds,
-		lyricsByTrack,
-		isFullscreenOpen,
-		fullscreenPane,
-		volume,
-		isMuted,
-	} = usePlayerState();
+	const { likedIds, lyricsByTrack } = useLibraryState();
+	const { currentTrack, isPlaying, volume, isMuted } = usePlaybackState();
+	const { isFullscreenOpen, fullscreenPane } = usePlayerUiState();
 	const {
 		toggleLike,
 		togglePlay,

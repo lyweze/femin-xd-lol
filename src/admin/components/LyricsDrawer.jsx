@@ -2,7 +2,8 @@
 // Боковая выдвижная шторка управления текстами трека (`LyricsDrawer`)
 // Отвечает за выбор языка и жизненный цикл диалога; форма вынесена в LyricsEditorForm.
 // ============================================================================
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useEscapeKey } from "../../hooks/useEscapeKey.js";
 import { useTrackLyrics } from "../hooks/useTrackLyrics.js";
 import LyricsEditorForm from "./LyricsEditorForm.jsx";
 
@@ -21,6 +22,9 @@ function LyricsDrawer({ track, onClose, onSaved }) {
 	} = useTrackLyrics(trackId);
 
 	const [localError, setLocalError] = useState(null);
+	const backdropMouseDownRef = useRef(false);
+
+	useEscapeKey(Boolean(track), onClose);
 
 	if (!track) return null;
 
@@ -49,8 +53,25 @@ function LyricsDrawer({ track, onClose, onSaved }) {
 	const initialLang = activeLang === "__new__" ? "en" : activeLang || "ru";
 
 	return (
-		<div className="admin-drawer-backdrop" onClick={onClose}>
-			<div className="admin-drawer" onClick={(e) => e.stopPropagation()}>
+		<div
+			className="admin-drawer-backdrop"
+			onMouseDown={(e) => {
+				backdropMouseDownRef.current = e.target === e.currentTarget;
+			}}
+			onClick={(e) => {
+				if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+					onClose();
+				}
+				backdropMouseDownRef.current = false;
+			}}
+		>
+			<div
+				className="admin-drawer"
+				role="dialog"
+				aria-modal="true"
+				aria-label={`Lyrics editor: ${track.title}`}
+				onClick={(e) => e.stopPropagation()}
+			>
 				<div className="admin-drawer-head">
 					<div>
 						<span className="admin-brand-kicker">LYRICS EDITOR</span>

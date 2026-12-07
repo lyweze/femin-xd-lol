@@ -1,18 +1,30 @@
 // ============================================================================
 // Локальное хранилище пользовательских треков (`localTracksStorage`)
-// - Лёгкие метаданные треков хранятся в `localStorage` для мгновенного старта UI.
-// - Аудиофайлы (MP3/WAV/M4A/FLAC/OGG Blob) и загруженные обложки хранятся в IndexedDB,
-//   чтобы не переполнять лимит localStorage (5 МБ).
+// - Лёгкие метаданные хранятся в `localStorage` для мгновенного старта UI.
+// - Аудиофайлы (`track_audio`) и обложки (`track_covers`) разделены в IndexedDB v2:
+//   при старте подгружаются только обложки, а тяжёлые аудио-Blob читаются лениво
+//   по требованию через ограниченный LRU-кэш `blob:` URL (до 4 активных треков).
 // ============================================================================
 import { makeImageSet } from "./mockData.js";
+import {
+	createAudioUrlLruCache,
+	deleteTrackMediaFromIdb,
+	getBrowserStorageEstimate,
+	isBrowserStoragePersisted,
+	pruneOrphanedTrackMediaInIdb,
+	readAllTrackCoversFromIdb,
+	readTrackAudioBlobFromIdb,
+	requestBrowserPersistentStorage,
+	saveTrackMediaInIdb,
+} from "./localMediaDb.js";
+import { formatBytes } from "../utils/format.js";
 import { createUuid } from "../utils/id.js";
 import { readStorageJson, writeStorageJson } from "../utils/storage.js";
 
 export const LOCAL_TRACKS_STORAGE_KEY = "matte_obsidian_local_tracks";
 
-const IDB_NAME = "matte_obsidian_local_media_db";
-const IDB_VERSION = 1;
-const IDB_STORE = "track_media";
+const MAX_CACHED_AUDIO_URLS = 4;
+const AUDIO_URL_REVOKE_DELAY_MS = 2000;
 
 const ACCENT_PALETTES = [
 	{ primary: "#7d4231", secondary: "#1e1a18", accent: "#c56b4e" },
@@ -33,10 +45,31 @@ export const ACCEPTED_AUDIO_EXTS = new Set([
 	"webm",
 ]);
 
-const mediaCache = new Map(); // trackId -> { audioUrl: string | null, cover: ImageSet | null }
+function scheduleRevokeObjectUrl(url) {
+	if (!url || typeof URL === "undefined") return;
+	// Откладываем освобождение URL, чтобы <audio> успел переключиться без ошибки декодирования
+	setTimeout(() => {
+		try {
+			URL.revokeObjectURL(url);
+		} catch {
+			// Игнорируем ошибку повторного освобождения
+		}
+	}, AUDIO_URL_REVOKE_DELAY_MS);
+}
+
+const audioUrlCache = createAudioUrlLruCache({
+	maxEntries: MAX_CACHED_AUDIO_URLS,
+	revokeUrl: scheduleRevokeObjectUrl,
+});
+const coverCache = new Map(); // trackId -> ImageSet | null
+const audioRevisionCache = new Map(); // trackId -> string (отслеживает замену файла в другой вкладке)
+const trackObjectCache = new Map(); // trackId -> { metaSig, audioUrl, coverKey, fallbackKey, fallbackCover, track }
+const pendingAudioLoads = new Map(); // trackId -> Promise<string | null>
 const listeners = new Set();
+
 let cachedSnapshot = null;
 let hydrationPromise = null;
+let persistenceRequested = false;
 
 function pickPalette(seedText) {
 	const text = String(seedText || "local");
@@ -51,9 +84,18 @@ function makeLocalArtistId(name) {
 	const slug = String(name || "local-artist")
 		.trim()
 		.toLowerCase()
-		.replace(/\s+/g, "-")
+		.replace(/[^\p{L}\p{N}_-]+/gu, "-")
+		.replace(/^-+|-+$/g, "")
 		.slice(0, 48);
 	return `local-artist:${slug || "unknown"}`;
+}
+
+function getCoverKey(cover) {
+	return cover?.medium_url ?? cover?.small_url ?? cover?.large_url ?? null;
+}
+
+function getAudioRevision(meta) {
+	return `${meta?.audio_updated_at || meta?.created_at || ""}:${meta?.audio_size_bytes || 0}:${meta?.audio_file_name || ""}`;
 }
 
 function isValidLocalTrackMeta(value) {
@@ -154,146 +196,193 @@ export function probeAudioDurationMs(file) {
 	});
 }
 
+/**
+ * Проверяет перед записью, поместится ли файл в текущую квоту браузера.
+ */
+async function assertQuotaFits(extraBytes) {
+	if (!Number.isFinite(extraBytes) || extraBytes <= 0) return;
+	const { usage, quota } = await getBrowserStorageEstimate();
+	if (quota && usage !== null) {
+		const freeBytes = Math.max(0, quota - usage);
+		// Оставляем небольшой запас (2 МБ) на служебные метаданные IndexedDB
+		if (extraBytes > Math.max(0, freeBytes - 2 * 1024 * 1024)) {
+			throw new Error(
+				`Недостаточно места в хранилище браузера: нужно ${formatBytes(extraBytes)}, доступно ${formatBytes(freeBytes)}. Удалите старые треки.`,
+			);
+		}
+	}
+}
+
+function buildIdbWriteError(result, fallbackMessage) {
+	if (result?.errorName === "QuotaExceededError") {
+		return new Error(
+			"Хранилище браузера заполнено (QuotaExceededError). Удалите лишние локальные треки или освободите место на диске.",
+		);
+	}
+	if (result?.errorName === "BlockedError") {
+		return new Error(
+			"База данных временно заблокирована другой вкладкой приложения. Закройте лишние вкладки и попробуйте снова.",
+		);
+	}
+	return new Error(fallbackMessage);
+}
+
 // ============================================================================
-// IndexedDB для хранения бинарных аудиофайлов и обложек
+// Статистика и защита хранилища (Storage Manager API)
 // ============================================================================
 
-function openMediaDb() {
-	if (typeof indexedDB === "undefined") {
-		return Promise.resolve(null);
+/**
+ * Возвращает сводку по локальному хранилищу: объём треков, квоту браузера и статус persistence.
+ */
+export async function getLocalStorageStats() {
+	const metaList = readStoredMetaList();
+	let localTracksBytes = 0;
+	for (const item of metaList) {
+		if (Number.isFinite(item.audio_size_bytes) && item.audio_size_bytes > 0) {
+			localTracksBytes += item.audio_size_bytes;
+		}
 	}
 
-	return new Promise((resolve) => {
-		try {
-			const request = indexedDB.open(IDB_NAME, IDB_VERSION);
-			request.onupgradeneeded = () => {
-				const db = request.result;
-				if (!db.objectStoreNames.contains(IDB_STORE)) {
-					db.createObjectStore(IDB_STORE, { keyPath: "id" });
-				}
-			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => resolve(null);
-		} catch {
-			resolve(null);
-		}
-	});
+	const [estimate, persisted] = await Promise.all([
+		getBrowserStorageEstimate(),
+		isBrowserStoragePersisted(),
+	]);
+
+	const originUsageBytes = estimate.usage;
+	const originQuotaBytes = estimate.quota;
+	const availableBytes =
+		originQuotaBytes !== null && originUsageBytes !== null
+			? Math.max(0, originQuotaBytes - originUsageBytes)
+			: null;
+
+	return {
+		localTracksCount: metaList.length,
+		localTracksBytes,
+		originUsageBytes,
+		originQuotaBytes,
+		availableBytes,
+		persisted,
+		canPersist:
+			typeof navigator !== "undefined" && typeof navigator.storage?.persist === "function",
+	};
 }
 
 /**
- * Единая обёртка транзакций IndexedDB: гарантирует закрытие БД и безопасный фолбэк.
+ * Запрашивает у браузера защиту хранилища от автоматической очистки (`navigator.storage.persist()`).
  */
-async function withMediaStore(mode, runRequest, fallback = null) {
-	const db = await openMediaDb();
-	if (!db) return fallback;
+export async function requestLocalStoragePersistence() {
+	persistenceRequested = true;
+	return requestBrowserPersistentStorage();
+}
 
-	return new Promise((resolve) => {
-		let settled = false;
-		const finish = (value) => {
-			if (settled) return;
-			settled = true;
-			try {
-				db.close();
-			} catch {
-				// Игнорируем ошибку повторного закрытия
-			}
-			resolve(value);
-		};
+function maybeRequestPersistenceInBackground() {
+	if (persistenceRequested) return;
+	persistenceRequested = true;
+	void requestBrowserPersistentStorage();
+}
 
-		try {
-			const tx = db.transaction(IDB_STORE, mode);
-			const store = tx.objectStore(IDB_STORE);
-			runRequest(store, tx, finish, fallback);
-			tx.onabort = () => finish(fallback);
-			tx.onerror = () => finish(fallback);
-		} catch {
-			finish(fallback);
+// ============================================================================
+// Подписка, лёгкая гидратация обложек и ленивая загрузка аудио
+// ============================================================================
+
+const handleWindowStorage = (e) => {
+	if (e.key !== LOCAL_TRACKS_STORAGE_KEY) return;
+
+	const metaList = readStoredMetaList();
+	const activeById = new Map(metaList.map((m) => [m.id, m]));
+
+	// Сбрасываем кэш удалённых треков и тех, у кого аудиофайл был заменён в другой вкладке
+	for (const cachedId of audioUrlCache.keys()) {
+		const meta = activeById.get(cachedId);
+		if (!meta || audioRevisionCache.get(cachedId) !== getAudioRevision(meta)) {
+			audioUrlCache.delete(cachedId);
+			audioRevisionCache.delete(cachedId);
 		}
-	});
-}
-
-function readAllMediaFromIdb() {
-	return withMediaStore(
-		"readonly",
-		(store, _tx, finish, fallback) => {
-			const req = store.getAll();
-			req.onsuccess = () => finish(Array.isArray(req.result) ? req.result : fallback);
-			req.onerror = () => finish(fallback);
-		},
-		[],
-	);
-}
-
-function readMediaByIdFromIdb(id) {
-	return withMediaStore(
-		"readonly",
-		(store, _tx, finish, fallback) => {
-			const req = store.get(id);
-			req.onsuccess = () => finish(req.result ?? fallback);
-			req.onerror = () => finish(fallback);
-		},
-		null,
-	);
-}
-
-function putMediaInIdb(record) {
-	return withMediaStore(
-		"readwrite",
-		(store, tx, finish) => {
-			store.put(record);
-			tx.oncomplete = () => finish(true);
-		},
-		false,
-	);
-}
-
-function deleteMediaFromIdb(id) {
-	return withMediaStore(
-		"readwrite",
-		(store, tx, finish) => {
-			store.delete(id);
-			tx.oncomplete = () => finish(true);
-		},
-		false,
-	);
-}
-
-function revokeCachedAudioUrl(trackId) {
-	const cached = mediaCache.get(trackId);
-	if (cached?.audioUrl && typeof URL !== "undefined") {
-		URL.revokeObjectURL(cached.audioUrl);
 	}
-	mediaCache.delete(trackId);
-}
-
-// ============================================================================
-// Публичный API хранилища локальных треков
-// ============================================================================
-
-/** Подписка на добавление, редактирование, удаление и гидратацию локальных треков */
-export function subscribeLocalTracksChanges(listener) {
-	listeners.add(listener);
-	const onStorage = (e) => {
-		if (e.key === LOCAL_TRACKS_STORAGE_KEY) {
-			hydrationPromise = null;
-			void hydrateLocalTracksMedia();
-			notifyLocalTracksChanged();
+	for (const cachedId of Array.from(coverCache.keys())) {
+		if (!activeById.has(cachedId)) {
+			coverCache.delete(cachedId);
 		}
-	};
-	if (typeof window !== "undefined") {
-		window.addEventListener("storage", onStorage);
+	}
+
+	hydrationPromise = null;
+	void hydrateLocalTracksMedia();
+	notifyLocalTracksChanged();
+};
+
+/** Подписка на добавление, редактирование, удаление и загрузку медиа локальных треков */
+export function subscribeLocalTracksChanges(listener) {
+	const wasEmpty = listeners.size === 0;
+	listeners.add(listener);
+	if (wasEmpty && typeof window !== "undefined") {
+		window.addEventListener("storage", handleWindowStorage);
 	}
 	return () => {
 		listeners.delete(listener);
-		if (typeof window !== "undefined") {
-			window.removeEventListener("storage", onStorage);
+		if (listeners.size === 0 && typeof window !== "undefined") {
+			window.removeEventListener("storage", handleWindowStorage);
 		}
 	};
 }
 
 /**
- * Загружает аудиофайлы и обложки из IndexedDB в память (создаёт `blob:` URL для `<audio>`).
- * Безопасен при повторных вызовах (идемпотентен).
+ * Закрепляет ID активных треков (текущий и следующий в очереди) в LRU-кэше `blob:` URL,
+ * чтобы они никогда не вытеснялись во время воспроизведения.
+ */
+export function setPinnedLocalAudioIds(trackIds) {
+	const evicted = audioUrlCache.setPinned(trackIds);
+	if (evicted.length > 0) {
+		notifyLocalTracksChanged();
+	}
+}
+
+/**
+ * Лениво загружает бинарный аудиофайл конкретного трека из IndexedDB и создаёт `blob:` URL.
+ * Повторные/параллельные вызовы для одного `trackId` дедуплицируются.
+ * Возвращает `blob:` URL или `null`, если файл отсутствует в IndexedDB.
+ */
+export function ensureLocalTrackAudioUrl(trackId) {
+	if (!trackId) return Promise.resolve(null);
+
+	const cachedUrl = audioUrlCache.get(trackId);
+	if (cachedUrl) {
+		return Promise.resolve(cachedUrl);
+	}
+
+	const inflight = pendingAudioLoads.get(trackId);
+	if (inflight) {
+		return inflight;
+	}
+
+	const promise = (async () => {
+		try {
+			const blob = await readTrackAudioBlobFromIdb(trackId);
+			if (!blob || typeof URL === "undefined") {
+				return null;
+			}
+			// Проверяем, что трек не удалили, пока шло чтение из IndexedDB
+			const meta = readStoredMetaList().find((item) => item.id === trackId);
+			if (!meta) {
+				return null;
+			}
+
+			const url = URL.createObjectURL(blob);
+			audioUrlCache.set(trackId, url);
+			audioRevisionCache.set(trackId, getAudioRevision(meta));
+			notifyLocalTracksChanged();
+			return url;
+		} finally {
+			pendingAudioLoads.delete(trackId);
+		}
+	})();
+
+	pendingAudioLoads.set(trackId, promise);
+	return promise;
+}
+
+/**
+ * Подгружает из IndexedDB только лёгкие обложки локальных треков (без чтения аудио-Blob)
+ * и очищает «осиротевшие» записи в базе.
  */
 export function hydrateLocalTracksMedia() {
 	if (hydrationPromise) return hydrationPromise;
@@ -303,36 +392,34 @@ export function hydrateLocalTracksMedia() {
 		const activeIds = new Set(metaList.map((m) => m.id));
 		let didChange = false;
 
-		// Освобождаем blob-URL треков, удалённых в другой вкладке
-		for (const cachedId of Array.from(mediaCache.keys())) {
+		for (const cachedId of audioUrlCache.keys()) {
 			if (!activeIds.has(cachedId)) {
-				revokeCachedAudioUrl(cachedId);
+				audioUrlCache.delete(cachedId);
+				audioRevisionCache.delete(cachedId);
 				didChange = true;
 			}
 		}
+		for (const cachedId of Array.from(coverCache.keys())) {
+			if (!activeIds.has(cachedId)) {
+				coverCache.delete(cachedId);
+				didChange = true;
+			}
+		}
+
+		// Фоновая сборка мусора в IndexedDB по ключам (0 байт аудио не читается в RAM)
+		void pruneOrphanedTrackMediaInIdb(activeIds);
 
 		if (metaList.length === 0) {
 			if (didChange) notifyLocalTracksChanged();
 			return;
 		}
 
-		const records = await readAllMediaFromIdb();
-
-		for (const record of records) {
-			if (!record?.id || !activeIds.has(record.id)) continue;
-			const prev = mediaCache.get(record.id);
-			if (prev?.audioUrl && prev?.cover === (record.cover ?? null)) continue;
-
-			const audioUrl =
-				prev?.audioUrl ||
-				(record.audioBlob && typeof URL !== "undefined"
-					? URL.createObjectURL(record.audioBlob)
-					: null);
-
-			mediaCache.set(record.id, {
-				audioUrl,
-				cover: record.cover ?? null,
-			});
+		const coversMap = await readAllTrackCoversFromIdb();
+		for (const [id, cover] of coversMap) {
+			if (!activeIds.has(id)) continue;
+			const prevCover = coverCache.get(id) ?? null;
+			if (getCoverKey(prevCover) === getCoverKey(cover)) continue;
+			coverCache.set(id, cover);
 			didChange = true;
 		}
 
@@ -344,30 +431,95 @@ export function hydrateLocalTracksMedia() {
 	return hydrationPromise;
 }
 
+function getMetaFingerprint(meta) {
+	const artist = meta.artists?.[0];
+	return [
+		meta.title || "",
+		meta.album_title || "",
+		artist?.id || "",
+		artist?.name || "",
+		meta.duration_ms || 0,
+		meta.explicit ? 1 : 0,
+		meta.has_cover ? 1 : 0,
+		meta.audio_file_name || "",
+		meta.audio_size_bytes || 0,
+		meta.audio_updated_at || meta.created_at || "",
+		meta.palette?.primary || "",
+		meta.palette?.secondary || "",
+		meta.accent || "",
+	].join("\0");
+}
+
 /**
- * Возвращает актуальный массив локальных треков с подключёнными `audio_url` и `cover`.
+ * Возвращает актуальный массив локальных треков с подключёнными обложками
+ * и активными (загруженными в LRU-кэш) `audio_url`.
+ * Переиспользует ссылки объектов для неизменившихся треков, чтобы не сбивать `memo(TrackRow)`.
  */
 export function getLocalTracksSnapshot() {
 	if (cachedSnapshot) return cachedSnapshot;
 
 	const metaList = readStoredMetaList();
-	cachedSnapshot = metaList.map((meta) => {
-		const media = mediaCache.get(meta.id);
-		const fallbackCover =
-			meta.fallback_cover || makeImageSet("#4c5f4b", "#181d18", meta.title);
+	const activeIds = new Set();
 
-		return {
+	cachedSnapshot = metaList.map((meta) => {
+		activeIds.add(meta.id);
+		const audioUrl = audioUrlCache.peek(meta.id);
+		const storedCover = coverCache.get(meta.id) ?? null;
+		const coverKey = getCoverKey(storedCover);
+		const metaSig = getMetaFingerprint(meta);
+
+		const prev = trackObjectCache.get(meta.id);
+		if (
+			prev &&
+			prev.metaSig === metaSig &&
+			prev.audioUrl === audioUrl &&
+			prev.coverKey === coverKey
+		) {
+			return prev.track;
+		}
+
+		const palette =
+			meta.palette ||
+			pickPalette(`${meta.title}:${meta.artists?.[0]?.name || "local"}`);
+		const fallbackKey = `${palette.primary}\0${palette.secondary}\0${meta.title}`;
+		const fallbackCover =
+			meta.fallback_cover ||
+			(prev && prev.fallbackKey === fallbackKey
+				? prev.fallbackCover
+				: makeImageSet(palette.primary, palette.secondary, meta.title));
+
+		const track = {
 			...meta,
-			audio_url: media?.audioUrl ?? null,
-			cover: media?.cover ?? fallbackCover,
+			audio_url: audioUrl,
+			cover: storedCover ?? fallbackCover,
 		};
+
+		trackObjectCache.set(meta.id, {
+			metaSig,
+			audioUrl,
+			coverKey,
+			fallbackKey,
+			fallbackCover,
+			track,
+		});
+		return track;
 	});
+
+	for (const cachedId of Array.from(trackObjectCache.keys())) {
+		if (!activeIds.has(cachedId)) {
+			trackObjectCache.delete(cachedId);
+		}
+	}
 
 	return cachedSnapshot;
 }
 
+// ============================================================================
+// Создание, редактирование и удаление локальных треков
+// ============================================================================
+
 /**
- * Сохраняет новый локальный трек с MP3/аудиофайлом и опциональной обложкой.
+ * Сохраняет новый локальный трек с аудиофайлом и опциональной обложкой.
  */
 export async function saveLocalTrack({
 	title,
@@ -382,6 +534,8 @@ export async function saveLocalTrack({
 		throw new Error("Не выбран аудиофайл трека.");
 	}
 
+	await assertQuotaFits(Number(audioFile.size) || 0);
+
 	const cleanTitle = String(title || "").trim() || "Untitled Track";
 	const cleanArtist = String(artistName || "").trim() || "Local Artist";
 	const cleanAlbum = String(albumTitle || "").trim();
@@ -390,13 +544,24 @@ export async function saveLocalTrack({
 	const detectedMs =
 		Number(durationMs) > 0 ? Math.floor(durationMs) : await probeAudioDurationMs(audioFile);
 
+	const writeRes = await saveTrackMediaInIdb(id, {
+		audioBlob: audioFile,
+		cover: cover ?? null,
+		updateAudio: true,
+		updateCover: Boolean(cover),
+	});
+	if (!writeRes.ok) {
+		throw buildIdbWriteError(
+			writeRes,
+			"Не удалось сохранить аудиофайл в IndexedDB (проверьте свободное место или приватный режим).",
+		);
+	}
+
+	maybeRequestPersistenceInBackground();
+
+	const nowIso = new Date().toISOString();
 	const fallbackCover = makeImageSet(palette.primary, palette.secondary, cleanTitle);
 	const audioUrl = typeof URL !== "undefined" ? URL.createObjectURL(audioFile) : null;
-
-	mediaCache.set(id, {
-		audioUrl,
-		cover: cover ?? null,
-	});
 
 	const meta = {
 		id,
@@ -408,7 +573,7 @@ export async function saveLocalTrack({
 		duration_ms: detectedMs,
 		explicit: Boolean(explicit),
 		accent: palette.accent,
-		fallback_cover: fallbackCover,
+		palette: { primary: palette.primary, secondary: palette.secondary },
 		has_cover: Boolean(cover),
 		audio_file_name: audioFile.name || "audio.mp3",
 		audio_size_bytes: Number(audioFile.size) || 0,
@@ -421,16 +586,20 @@ export async function saveLocalTrack({
 		],
 		lyrics_languages: [],
 		is_local: true,
-		created_at: new Date().toISOString(),
+		created_at: nowIso,
+		audio_updated_at: nowIso,
 	};
+
+	if (audioUrl) {
+		audioUrlCache.set(id, audioUrl);
+		audioRevisionCache.set(id, getAudioRevision(meta));
+	}
+	if (cover) {
+		coverCache.set(id, cover);
+	}
 
 	const existing = readStoredMetaList();
 	writeStoredMetaList([meta, ...existing]);
-	await putMediaInIdb({
-		id,
-		audioBlob: audioFile,
-		cover: cover ?? null,
-	});
 	notifyLocalTracksChanged();
 
 	return {
@@ -442,6 +611,7 @@ export async function saveLocalTrack({
 
 /**
  * Обновляет метаданные, обложку или аудиофайл существующего локального трека.
+ * Если аудиофайл не меняется, хранилище `track_audio` вообще не затрагивается.
  */
 export async function updateLocalTrack(
 	trackId,
@@ -460,49 +630,64 @@ export async function updateLocalTrack(
 	const existingMeta = list.find((item) => item.id === trackId);
 	if (!existingMeta) return null;
 
-	const idbRecord = (await readMediaByIdFromIdb(trackId)) ?? { id: trackId };
-	const cached = mediaCache.get(trackId) ?? {
-		audioUrl: null,
-		cover: idbRecord.cover ?? null,
-	};
+	const prevCover = coverCache.get(trackId) ?? null;
+	let nextCover = prevCover;
+	let shouldUpdateCover = false;
 
-	let nextAudioBlob = idbRecord.audioBlob ?? null;
-	let nextAudioUrl = cached.audioUrl;
+	if (clearCover) {
+		nextCover = null;
+		shouldUpdateCover = Boolean(prevCover || existingMeta.has_cover);
+	} else if (cover !== undefined) {
+		nextCover = cover;
+		shouldUpdateCover = getCoverKey(cover) !== getCoverKey(prevCover);
+	}
+
 	let nextAudioName = existingMeta.audio_file_name;
 	let nextAudioSize = existingMeta.audio_size_bytes;
 	let nextDurationMs = existingMeta.duration_ms;
+	let nextAudioUpdatedAt = existingMeta.audio_updated_at || existingMeta.created_at;
 
 	if (audioFile) {
-		if (nextAudioUrl && typeof URL !== "undefined") {
-			URL.revokeObjectURL(nextAudioUrl);
-		}
-		nextAudioBlob = audioFile;
-		nextAudioUrl = typeof URL !== "undefined" ? URL.createObjectURL(audioFile) : null;
+		const sizeDelta = Math.max(0, (Number(audioFile.size) || 0) - (existingMeta.audio_size_bytes || 0));
+		await assertQuotaFits(sizeDelta);
 		nextAudioName = audioFile.name || nextAudioName;
 		nextAudioSize = Number(audioFile.size) || nextAudioSize;
 		nextDurationMs =
 			Number(durationMs) > 0
 				? Math.floor(durationMs)
 				: await probeAudioDurationMs(audioFile);
+		nextAudioUpdatedAt = new Date().toISOString();
 	} else if (Number(durationMs) > 0) {
 		nextDurationMs = Math.floor(durationMs);
 	}
 
-	let nextCover = cached.cover ?? idbRecord.cover ?? null;
-	if (clearCover) {
-		nextCover = null;
-	} else if (cover !== undefined) {
-		nextCover = cover;
+	if (audioFile || shouldUpdateCover) {
+		const writeRes = await saveTrackMediaInIdb(trackId, {
+			audioBlob: audioFile,
+			cover: nextCover,
+			updateAudio: Boolean(audioFile),
+			updateCover: shouldUpdateCover,
+		});
+		if (!writeRes.ok) {
+			throw buildIdbWriteError(
+				writeRes,
+				"Не удалось обновить медиафайлы трека в IndexedDB.",
+			);
+		}
 	}
 
 	const cleanTitle =
-		title !== undefined ? String(title).trim().slice(0, 140) || existingMeta.title : existingMeta.title;
+		title !== undefined
+			? String(title).trim().slice(0, 140) || existingMeta.title
+			: existingMeta.title;
 	const cleanArtist =
 		artistName !== undefined
 			? String(artistName).trim().slice(0, 120) || "Local Artist"
 			: existingMeta.artists?.[0]?.name || "Local Artist";
 	const cleanAlbum =
-		albumTitle !== undefined ? String(albumTitle).trim().slice(0, 140) || null : existingMeta.album_title;
+		albumTitle !== undefined
+			? String(albumTitle).trim().slice(0, 140) || null
+			: existingMeta.album_title;
 
 	const updatedMeta = {
 		...existingMeta,
@@ -513,6 +698,7 @@ export async function updateLocalTrack(
 		has_cover: Boolean(nextCover),
 		audio_file_name: nextAudioName,
 		audio_size_bytes: nextAudioSize,
+		audio_updated_at: nextAudioUpdatedAt,
 		artists: [
 			{
 				id: makeLocalArtistId(cleanArtist),
@@ -522,40 +708,49 @@ export async function updateLocalTrack(
 		],
 	};
 
-	mediaCache.set(trackId, {
-		audioUrl: nextAudioUrl,
-		cover: nextCover,
-	});
+	let nextAudioUrl = audioUrlCache.peek(trackId);
+	if (audioFile && typeof URL !== "undefined") {
+		nextAudioUrl = URL.createObjectURL(audioFile);
+		audioUrlCache.set(trackId, nextAudioUrl);
+		audioRevisionCache.set(trackId, getAudioRevision(updatedMeta));
+	}
 
-	writeStoredMetaList(
-		list.map((item) => (item.id === trackId ? updatedMeta : item)),
-	);
-	await putMediaInIdb({
-		id: trackId,
-		audioBlob: nextAudioBlob,
-		cover: nextCover,
-	});
+	if (shouldUpdateCover) {
+		if (nextCover) coverCache.set(trackId, nextCover);
+		else coverCache.delete(trackId);
+	}
+
+	writeStoredMetaList(list.map((item) => (item.id === trackId ? updatedMeta : item)));
 	notifyLocalTracksChanged();
+
+	const palette =
+		updatedMeta.palette || pickPalette(`${updatedMeta.title}:${cleanArtist}`);
+	const fallbackCover =
+		updatedMeta.fallback_cover ||
+		makeImageSet(palette.primary, palette.secondary, updatedMeta.title);
 
 	return {
 		...updatedMeta,
 		audio_url: nextAudioUrl,
-		cover: nextCover ?? updatedMeta.fallback_cover,
+		cover: nextCover ?? fallbackCover,
 	};
 }
 
 /**
- * Удаляет локальный трек из `localStorage`, кэша ObjectURL и IndexedDB.
+ * Удаляет локальный трек из `localStorage`, кэшей в RAM и IndexedDB.
  */
 export async function deleteLocalTrack(trackId) {
 	const list = readStoredMetaList();
 	const exists = list.some((item) => item.id === trackId);
 	if (!exists) return false;
 
-	revokeCachedAudioUrl(trackId);
+	audioUrlCache.delete(trackId);
+	audioRevisionCache.delete(trackId);
+	coverCache.delete(trackId);
+	trackObjectCache.delete(trackId);
 
 	writeStoredMetaList(list.filter((item) => item.id !== trackId));
-	await deleteMediaFromIdb(trackId);
+	await deleteTrackMediaFromIdb(trackId);
 	notifyLocalTracksChanged();
 	return true;
 }

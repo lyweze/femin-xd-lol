@@ -1,52 +1,101 @@
 /* ==========================================================================
-   Нижняя панель навигации для мобильных экранов (<= 768px)
+   Парящая нижняя капсула навигации для мобильных экранов (<= 768px)
+   Повторяет дымчатое стекло, скругления и тактильный отклик плавающего плеера.
    ========================================================================== */
-.mobile-tab-bar {
+.mobile-tab-bar-wrap {
 	position: fixed;
 	left: 0;
 	right: 0;
-	bottom: 0;
+	bottom: var(--mobile-tabbar-offset);
 	z-index: 25;
+	display: flex;
+	justify-content: center;
+	padding: 0 12px;
+	box-sizing: border-box;
+	pointer-events: none;
+	transition:
+		opacity 0.28s ease,
+		transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+
+	&.is-hidden {
+		opacity: 0;
+		transform: translate3d(0, 26px, 0) scale(0.97);
+
+		> .mobile-tab-bar {
+			pointer-events: none;
+		}
+	}
+}
+
+.mobile-tab-bar {
+	pointer-events: auto;
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 	align-items: stretch;
-	height: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom, 0px));
-	padding: 4px 10px env(safe-area-inset-bottom, 0px);
+	gap: 4px;
+	width: 100%;
+	max-width: 480px;
+	height: var(--mobile-tabbar-height);
+	padding: 5px 6px;
 	box-sizing: border-box;
 
-	background-color: var(--surface-tabbar);
+	border-radius: 29px;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	background-color: var(--surface-player);
 	-webkit-backdrop-filter: var(--blur-player);
 	backdrop-filter: var(--blur-player);
+	box-shadow:
+		0 12px 32px rgba(0, 0, 0, 0.42),
+		inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
 	> .mobile-tab-item {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 3px;
+		gap: 2px;
 		padding: 4px 6px;
 		border: none;
-		border-radius: 12px;
+		border-radius: 22px;
 		background: transparent;
-		color: var(--text-tertiary);
+		color: var(--text-secondary);
 		font-family: var(--font-ui);
-		font-size: 10.5px;
+		font-size: 10px;
 		font-weight: 500;
+		letter-spacing: 0.01em;
 		text-decoration: none;
 		cursor: pointer;
 		-webkit-user-select: none;
 		user-select: none;
 		-webkit-tap-highlight-color: transparent;
 		transition:
-			color 0.16s ease,
-			transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+			background-color 0.2s ease,
+			color 0.18s ease,
+			transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+		svg {
+			transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+		}
 
 		&:active {
 			transform: scale(0.92);
 		}
 
 		&.is-active {
+			background-color: rgba(var(--accent-cover-rgb), 0.16);
 			color: var(--accent-cover);
+
+			svg {
+				transform: translateY(-0.5px) scale(1.04);
+			}
 		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mobile-tab-bar-wrap,
+	.mobile-tab-bar > .mobile-tab-item,
+	.mobile-tab-bar > .mobile-tab-item svg {
+		transition: none;
 	}
 }

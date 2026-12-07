@@ -50,8 +50,16 @@ const TrackRow = memo(function TrackRow({
 			]
 				.filter(Boolean)
 				.join(" ")}
+			tabIndex={0}
 			aria-current={isCurrent ? "true" : undefined}
 			onClick={() => onPlay?.(track, trackList)}
+			onKeyDown={(e) => {
+				if (e.target !== e.currentTarget) return;
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					onPlay?.(track, trackList);
+				}
+			}}
 		>
 			<div className="track-row-left">
 				{showCover ? (

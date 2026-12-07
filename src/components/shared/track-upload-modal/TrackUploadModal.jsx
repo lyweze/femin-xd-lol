@@ -3,7 +3,8 @@
 // Переиспользует `ModalDialog` и `CoverDropField`.
 // ============================================================================
 import { useMemo, useRef, useState } from "react";
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import { usePlayerActions, usePlayerUiState } from "../../../context/playerContexts.js";
+import { useLocalStorageStats } from "../../../hooks/useLocalStorageStats.js";
 import {
 	isSupportedAudioFile,
 	parseAudioFilename,
@@ -31,6 +32,7 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 	const isCreate = mode === "create";
 	const audioInputRef = useRef(null);
 	const lrcInputRef = useRef(null);
+	const probeSeqRef = useRef(0);
 
 	const initialLyrics = useMemo(
 		() => (isCreate ? { text: "", lang: "ru" } : getInitialLyricsDraft(track)),
@@ -62,6 +64,7 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 
 	const [submitError, setSubmitError] = useState(null);
 	const [isSubmitting, setIsSubmitting] = useState(false);
+	const { stats: storageStats } = useLocalStorageStats(track?.id ?? "create");
 
 	const handleAudioSelect = async (file) => {
 		if (!file) return;
@@ -78,12 +81,17 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 			setArtistName((prev) => (prev.trim() ? prev : parsed.artist));
 		}
 
+		const seq = ++probeSeqRef.current;
 		setIsProbingAudio(true);
 		try {
 			const probedMs = await probeAudioDurationMs(file);
-			if (probedMs > 0) setDurationMs(probedMs);
+			if (probeSeqRef.current === seq && probedMs > 0) {
+				setDurationMs(probedMs);
+			}
 		} finally {
-			setIsProbingAudio(false);
+			if (probeSeqRef.current === seq) {
+				setIsProbingAudio(false);
+			}
 		}
 	};
 
@@ -226,7 +234,10 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 							? "Detecting duration..."
 							: activeAudioLabel
 								? `${activeAudioBytes > 0 ? formatBytes(activeAudioBytes) : "Audio ready"}${durationMs > 0 ? ` • ${formatDuration(durationMs)}` : ""} • Tap to replace`
-								: "Saved locally in browser IndexedDB (works offline)"}
+								: storageStats?.availableBytes !== null &&
+									  storageStats?.availableBytes !== undefined
+									? `Saved locally in IndexedDB • ${formatBytes(storageStats.availableBytes)} free`
+									: "Saved locally in browser IndexedDB (works offline)"}
 					</span>
 				</div>
 			</div>
@@ -234,7 +245,7 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 			<input
 				ref={audioInputRef}
 				type="file"
-				accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,audio/*"
+				accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm,audio/*"
 				hidden
 				onChange={(e) => {
 					handleAudioSelect(e.target.files?.[0]);
@@ -396,7 +407,7 @@ function TrackUploadForm({ mode, track, onCreate, onEdit, onDelete, onClose }) {
 }
 
 function TrackUploadModal() {
-	const { trackEditorState } = usePlayerState();
+	const { trackEditorState } = usePlayerUiState();
 	const { createLocalTrack, editLocalTrack, removeLocalTrack, closeTrackEditor } =
 		usePlayerActions();
 

@@ -20,6 +20,7 @@ import {
 export function useLocalTrackManager({
 	onLocalTracksSync,
 	onPlayCreated,
+	onTrackUpdated,
 	onRemoveReferences,
 	onNotice,
 }) {
@@ -132,10 +133,14 @@ export function useLocalTrackManager({
 				syncTrackLyricsDraft(trackId, lyricsText, lyricsLanguage, true);
 			}
 
+			if (audioFile) {
+				onTrackUpdated?.(trackId, updated);
+			}
+
 			onNotice?.(`Updated track: ${updated.title}`);
 			return updated;
 		},
-		[onNotice],
+		[onNotice, onTrackUpdated],
 	);
 
 	const removeLocalTrack = useCallback(

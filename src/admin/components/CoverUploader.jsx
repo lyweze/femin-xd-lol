@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ALLOWED_EXTS = new Set(["jpg", "jpeg", "png", "webp"]);
 
 function CoverUploader({
 	image,
@@ -18,7 +19,8 @@ function CoverUploader({
 
 	const handleFile = async (file) => {
 		if (!file) return;
-		if (!ALLOWED_TYPES.has(file.type)) {
+		const ext = file.name?.split(".").pop()?.toLowerCase() || "";
+		if (!ALLOWED_TYPES.has(file.type) && !ALLOWED_EXTS.has(ext)) {
 			setLocalError("Поддерживаются только JPEG, PNG или WebP (415).");
 			return;
 		}
@@ -36,7 +38,18 @@ function CoverUploader({
 		<div className="admin-uploader">
 			<div
 				className={`admin-cover-drop ${shape === "circle" ? "is-circle" : ""} ${dragOver ? "is-over" : ""}`}
+				role="button"
+				tabIndex={isUploading ? -1 : 0}
+				aria-label={`Upload ${label}`}
+				aria-disabled={isUploading}
 				onClick={() => !isUploading && inputRef.current?.click()}
+				onKeyDown={(e) => {
+					if (isUploading) return;
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						inputRef.current?.click();
+					}
+				}}
 				onDragOver={(e) => {
 					e.preventDefault();
 					setDragOver(true);

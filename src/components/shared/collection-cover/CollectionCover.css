@@ -8,7 +8,7 @@
 	object-fit: cover;
 }
 
-.collection-cover-gradient {
+.collection-cover-media.collection-cover-gradient {
 	position: relative;
 	display: flex;
 	align-items: center;

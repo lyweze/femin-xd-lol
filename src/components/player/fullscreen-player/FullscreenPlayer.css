@@ -13,14 +13,19 @@
 		max(20px, env(safe-area-inset-left, 0px), 36px);
 	box-sizing: border-box;
 	overflow: hidden;
+	will-change: transform, opacity;
+	transition:
+		transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+		opacity 0.24s ease,
+		border-radius 0.28s ease;
 
 	&.is-open {
-		animation: fsModalEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+		animation: fsModalEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 	}
 
 	&.is-closing {
 		pointer-events: none;
-		animation: fsModalExit 0.24s cubic-bezier(0.4, 0, 1, 1) forwards;
+		animation: fsModalExit 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 	}
 
 	&.is-swiping {
@@ -47,20 +52,30 @@
 		}
 
 		> .fs-grab-handle {
+			position: relative;
 			width: 44px;
 			height: 5px;
 			padding: 0;
 			border: none;
 			border-radius: 999px;
-			background-color: rgba(255, 255, 255, 0.22);
+			background-color: rgba(255, 255, 255, 0.24);
 			cursor: pointer;
 			transition:
 				background-color 0.16s ease,
 				width 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 
-			&:hover {
-				width: 58px;
-				background-color: rgba(255, 255, 255, 0.44);
+			/* Расширяем невидимую тач-зону ручки для удобного тапа и свайпа */
+			&::after {
+				content: "";
+				position: absolute;
+				inset: -12px -16px;
+			}
+
+			@media (hover: hover) {
+				&:hover {
+					width: 58px;
+					background-color: rgba(255, 255, 255, 0.44);
+				}
 			}
 		}
 
@@ -534,7 +549,7 @@
 @keyframes fsModalEnter {
 	from {
 		opacity: 0;
-		transform: translate3d(0, 22px, 0) scale(0.985);
+		transform: translate3d(0, 28px, 0) scale(0.975);
 	}
 	to {
 		opacity: 1;
@@ -544,12 +559,40 @@
 
 @keyframes fsModalExit {
 	from {
-		opacity: 1;
-		transform: translate3d(0, 0, 0) scale(1);
+		opacity: var(--fs-exit-from-opacity, 1);
+		transform: translate3d(0, var(--fs-exit-from-y, 0px), 0)
+			scale(var(--fs-exit-from-scale, 1));
 	}
 	to {
 		opacity: 0;
-		transform: translate3d(0, 18px, 0) scale(0.985);
+		transform: translate3d(0, 44px, 0) scale(0.96);
+	}
+}
+
+@keyframes fsModalEnterMobile {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 56px, 0) scale(0.985);
+		border-radius: 26px 26px 0 0;
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+		border-radius: 0;
+	}
+}
+
+@keyframes fsModalExitMobile {
+	from {
+		opacity: var(--fs-exit-from-opacity, 1);
+		transform: translate3d(0, var(--fs-exit-from-y, 0px), 0)
+			scale(var(--fs-exit-from-scale, 1));
+		border-radius: 24px 24px 0 0;
+	}
+	to {
+		opacity: 0;
+		transform: translate3d(0, 100%, 0) scale(0.96);
+		border-radius: 28px 28px 0 0;
 	}
 }
 
@@ -698,11 +741,29 @@
 	}
 }
 
+@media (max-width: 768px) {
+	.fs-player {
+		&.is-open {
+			animation: fsModalEnterMobile 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+		}
+
+		&.is-closing {
+			animation: fsModalExitMobile 0.36s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+		}
+	}
+}
+
 @media (max-width: 640px) {
 	.fs-player {
 		> .fs-topbar {
-			margin-bottom: 10px;
-			gap: 6px;
+			margin-bottom: 12px;
+			gap: 8px;
+
+			> .fs-topbar-left .fs-pill-btn {
+				max-width: 118px;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
 
 			> .fs-topbar-right {
 				gap: 6px;
@@ -737,12 +798,12 @@
 		> .fs-stage.is-centered > .fs-deck {
 			width: 100%;
 			max-width: 380px;
-			gap: 18px;
+			gap: clamp(14px, 2.4vh, 22px);
 
 			> .fs-artwork-wrap {
-				width: min(312px, 40vh, 78vw);
-				height: min(312px, 40vh, 78vw);
-				border-radius: 20px;
+				width: min(320px, 41vh, 80vw);
+				height: min(320px, 41vh, 80vw);
+				border-radius: 22px;
 			}
 		}
 	}
@@ -776,6 +837,7 @@
 		animation: none;
 	}
 
+	.fs-player,
 	.fs-player > .fs-stage > .fs-lyrics-pane > .fs-lyrics-scroll > .fs-lyrics-line {
 		transition: none;
 	}

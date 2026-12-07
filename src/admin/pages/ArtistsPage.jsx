@@ -28,6 +28,7 @@ function ArtistsPage() {
 	const [editingId, setEditingId] = useState(null);
 	const [editName, setEditName] = useState("");
 	const [editBio, setEditBio] = useState("");
+	const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 	const { actionError, setActionError, runAction } = useActionError();
 
 	const handleCreate = async (e) => {
@@ -40,6 +41,7 @@ function ArtistsPage() {
 	};
 
 	const startEdit = (artist) => {
+		setConfirmDeleteId(null);
 		setEditingId(artist.id);
 		setEditName(artist.name);
 		setEditBio(artist.bio || "");
@@ -57,7 +59,10 @@ function ArtistsPage() {
 
 	// Пока у артиста есть альбомы, API вернёт 409 Conflict с понятным текстом
 	const handleDelete = (artistId) =>
-		runAction(() => deleteArtist(artistId), "Не удалось удалить артиста.");
+		runAction(async () => {
+			await deleteArtist(artistId);
+			setConfirmDeleteId(null);
+		}, "Не удалось удалить артиста.");
 
 	return (
 		<div className="admin-page">
@@ -185,13 +190,32 @@ function ArtistsPage() {
 													>
 														Edit
 													</button>
-													<button
-														type="button"
-														className="admin-btn admin-btn-danger admin-btn-sm"
-														onClick={() => handleDelete(artist.id)}
-													>
-														Delete
-													</button>
+													{confirmDeleteId === artist.id ? (
+														<>
+															<button
+																type="button"
+																className="admin-btn admin-btn-danger admin-btn-sm"
+																onClick={() => handleDelete(artist.id)}
+															>
+																Confirm
+															</button>
+															<button
+																type="button"
+																className="admin-btn admin-btn-ghost admin-btn-sm"
+																onClick={() => setConfirmDeleteId(null)}
+															>
+																Cancel
+															</button>
+														</>
+													) : (
+														<button
+															type="button"
+															className="admin-btn admin-btn-danger admin-btn-sm"
+															onClick={() => setConfirmDeleteId(artist.id)}
+														>
+															Delete
+														</button>
+													)}
 												</>
 											)}
 										</div>

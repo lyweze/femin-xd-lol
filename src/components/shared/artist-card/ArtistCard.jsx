@@ -12,12 +12,13 @@ import "./ArtistCard.css";
 const ArtistCard = memo(function ArtistCard({ artist, fluid = false }) {
 	return (
 		<Link
-			to={`/artist/${artist.id}`}
+			to={`/artist/${encodeURIComponent(artist.id)}`}
 			className={`artist-card ${fluid ? "is-fluid" : ""}`}
 		>
 			<div className="artist-card-avatar-wrap">
 				{artist.avatar?.medium_url ? (
 					<img
+						key={artist.avatar.medium_url}
 						className="artist-card-avatar"
 						src={artist.avatar.medium_url}
 						alt={artist.name}

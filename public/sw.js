@@ -1,8 +1,9 @@
 // ============================================================================
 // Лёгкий Service Worker для PWA (кэш оболочки приложения, без перехвата медиа-диапазонов)
 // ============================================================================
-const CACHE_NAME = "femin-pwa-v1";
+const CACHE_NAME = "femin-pwa-v2";
 const PRECACHE_URLS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
+const CACHEABLE_DESTINATIONS = new Set(["script", "style", "font", "image", "manifest"]);
 
 self.addEventListener("install", (event) => {
 	event.waitUntil(
@@ -32,16 +33,27 @@ self.addEventListener("fetch", (event) => {
 
 	const url = new URL(request.url);
 	if (url.origin !== self.location.origin) return;
-	// Пропускаем range-запросы аудио/видео и админские API-вызовы напрямую в сеть
-	if (request.headers.has("range") || url.pathname.includes("/admin")) return;
+
+	// Никогда не кэшируем API, админку, медиапотоки и range-запросы
+	if (
+		request.headers.has("range") ||
+		url.pathname.startsWith("/api/") ||
+		url.pathname.includes("/api/v1/") ||
+		url.pathname.startsWith("/admin") ||
+		url.pathname.includes("/admin/") ||
+		request.destination === "audio" ||
+		request.destination === "video"
+	) {
+		return;
+	}
 
 	if (request.mode === "navigate") {
 		event.respondWith(
 			fetch(request)
 				.then((response) => {
-					if (response.ok) {
+					if (response.ok && response.type === "basic") {
 						const copy = response.clone();
-						caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+						caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
 					}
 					return response;
 				})
@@ -49,6 +61,9 @@ self.addEventListener("fetch", (event) => {
 		);
 		return;
 	}
+
+	// Кэшируем только статическую оболочку (скрипты, стили, шрифты, иконки/картинки)
+	if (!CACHEABLE_DESTINATIONS.has(request.destination)) return;
 
 	event.respondWith(
 		caches.match(request).then(

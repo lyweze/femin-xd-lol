@@ -11,7 +11,7 @@ function ArtistLinks({ artists = [], linkClassName, onArtistClick }) {
 		<span key={artist.id}>
 			{idx > 0 && ", "}
 			<Link
-				to={`/artist/${artist.id}`}
+				to={`/artist/${encodeURIComponent(artist.id)}`}
 				className={linkClassName}
 				onClick={onArtistClick}
 			>

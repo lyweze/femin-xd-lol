@@ -3,7 +3,7 @@ import {
 	subscribeOsPlayerCommands,
 	syncOsPlaybackMetadata,
 } from "../platform/osBridge.js";
-import { clampUnit } from "../utils/format.js";
+import { clampUnit, formatArtistNames } from "../utils/format.js";
 
 /**
  * Подключает интеграцию плеера с нативными возможностями ОС:
@@ -14,6 +14,8 @@ import { clampUnit } from "../utils/format.js";
 export function useSystemIntegration({
 	currentTrack,
 	isPlaying,
+	canGoNext = true,
+	canGoPrev = true,
 	volume = 0.85,
 	isFullscreenOpen,
 	togglePlay,
@@ -34,6 +36,9 @@ export function useSystemIntegration({
 	const isPlayingRef = useRef(isPlaying);
 	const isFullscreenOpenRef = useRef(isFullscreenOpen);
 	const volumeRef = useRef(volume);
+	const baseTitleRef = useRef(
+		typeof document !== "undefined" && document.title ? document.title : "FEMIN",
+	);
 	const actionsRef = useRef({
 		togglePlay,
 		nextTrack,
@@ -78,7 +83,26 @@ export function useSystemIntegration({
 		syncOsPlaybackMetadata({
 			track: currentTrack,
 			isPlaying,
+			canGoNext,
+			canGoPrev,
 		});
+	}, [currentTrack, isPlaying, canGoNext, canGoPrev]);
+
+	// 1b. Динамический заголовок вкладки браузера при воспроизведении
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		const baseTitle = baseTitleRef.current || "FEMIN";
+		if (isPlaying && currentTrack?.title) {
+			const artist = formatArtistNames(currentTrack.artists);
+			document.title = artist
+				? `\u25B6 ${artist} \u2014 ${currentTrack.title} \u2022 ${baseTitle}`
+				: `\u25B6 ${currentTrack.title} \u2022 ${baseTitle}`;
+		} else {
+			document.title = baseTitle;
+		}
+		return () => {
+			document.title = baseTitle;
+		};
 	}, [currentTrack, isPlaying]);
 
 	// 2. Регистрация обработчиков системных медиа-кнопок и команд от хост-оболочек
@@ -187,17 +211,34 @@ export function useSystemIntegration({
 
 	// 3. Глобальные клавиатурные хоткеи веб- и десктоп-версии
 	useEffect(() => {
+		const isPlayerHotkeyBlocked = () => {
+			if (typeof window === "undefined") return false;
+			if (
+				window.location.pathname.includes("/admin") ||
+				window.location.hash.includes("/admin")
+			) {
+				return true;
+			}
+			// Не перехватываем хоткеи плеера поверх модальных окон и контекстных меню
+			return Boolean(
+				document.querySelector(
+					'[role="dialog"][aria-modal="true"]:not(.fs-player), [role="menu"]',
+				),
+			);
+		};
+
 		const onKeyDown = (e) => {
 			if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
 
 			const target = e.target;
 			const tagName = target?.tagName;
+			const role = target?.getAttribute?.("role");
 			const isTextInput =
 				tagName === "INPUT" ||
 				tagName === "TEXTAREA" ||
 				tagName === "SELECT" ||
 				target?.isContentEditable;
-			if (isTextInput) return;
+			if (isTextInput || isPlayerHotkeyBlocked()) return;
 
 			if (e.code === "Escape") {
 				if (isFullscreenOpenRef.current) {
@@ -208,7 +249,17 @@ export function useSystemIntegration({
 			}
 
 			if (e.code === "Space") {
-				if (tagName === "BUTTON" || tagName === "A") return;
+				if (
+					tagName === "BUTTON" ||
+					tagName === "A" ||
+					tagName === "SUMMARY" ||
+					tagName === "LABEL" ||
+					role === "button" ||
+					role === "slider" ||
+					role === "menuitem"
+				) {
+					return;
+				}
 				e.preventDefault();
 				actionsRef.current.togglePlay?.();
 				return;
@@ -225,19 +276,19 @@ export function useSystemIntegration({
 					break;
 				case "KeyL":
 					e.preventDefault();
-					actionsRef.current.toggleShowLyrics?.();
+					actionsRef.current.onOpenLyrics?.();
 					break;
 				case "KeyQ":
 					e.preventDefault();
-					actionsRef.current.toggleQueuePane?.();
+					actionsRef.current.onOpenQueue?.();
 					break;
 				case "ArrowLeft":
-					if (tagName === "INPUT" || target?.getAttribute?.("role") === "slider") return;
+					if (tagName === "INPUT" || role === "slider") return;
 					e.preventDefault();
 					actionsRef.current.seekByMs?.(-5000);
 					break;
 				case "ArrowRight":
-					if (tagName === "INPUT" || target?.getAttribute?.("role") === "slider") return;
+					if (tagName === "INPUT" || role === "slider") return;
 					e.preventDefault();
 					actionsRef.current.seekByMs?.(5000);
 					break;

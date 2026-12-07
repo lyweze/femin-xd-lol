@@ -1,7 +1,7 @@
 // ============================================================================
 // Кнопки управления воспроизведением (`PlayerControls`: Shuffle / Prev / Play / Next / Repeat)
 // ============================================================================
-import { usePlayerActions, usePlayerState } from "../../../context/playerContexts.js";
+import { usePlaybackState, usePlayerActions } from "../../../context/playerContexts.js";
 import {
 	NextIcon,
 	PauseIcon,
@@ -23,7 +23,7 @@ const REPEAT_TITLES = {
  * @param {{ size?: "compact" | "large" }} props - `"compact"` в нижней капсуле, `"large"` в FullscreenPlayer
  */
 function PlayerControls({ size = "compact" }) {
-	const { isPlaying, isShuffle, repeatMode } = usePlayerState();
+	const { isPlaying, isShuffle, repeatMode } = usePlaybackState();
 	const { togglePlay, prevTrack, nextTrack, toggleShuffle, cycleRepeat } =
 		usePlayerActions();
 

@@ -1,0 +1,57 @@
+/* ==========================================================================
+   Экран 403 / ошибки доступа и загрузки чанка (доступен без загрузки admin.css)
+   ========================================================================== */
+.admin-forbidden {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	height: 100%;
+	padding: 24px;
+	box-sizing: border-box;
+	text-align: center;
+
+	.admin-forbidden-code {
+		font-family: var(--font-mono);
+		font-size: 11px;
+		letter-spacing: 0.1em;
+		color: var(--accent-cover);
+	}
+
+	h1 {
+		margin: 0;
+		font-family: var(--font-editorial);
+		font-size: 36px;
+		font-weight: 400;
+		color: var(--text-primary);
+	}
+
+	p {
+		margin: 0 0 8px;
+		color: var(--text-secondary);
+		font-size: 13px;
+	}
+
+	.admin-forbidden-action {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		padding: 0 18px;
+		border: none;
+		border-radius: var(--radius-item);
+		background-color: rgba(var(--accent-cover-rgb), 0.24);
+		color: var(--text-primary);
+		font-family: var(--font-ui);
+		font-size: 12.5px;
+		font-weight: 500;
+		text-decoration: none;
+		cursor: pointer;
+		transition: background-color 0.16s ease;
+
+		&:hover {
+			background-color: rgba(var(--accent-cover-rgb), 0.34);
+		}
+	}
+}

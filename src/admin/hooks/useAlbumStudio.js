@@ -29,10 +29,20 @@ export function useAlbumStudio(albumId) {
 
 	const activeKey = albumId ? `${albumId}:${refreshTick}` : null;
 	const tracksRef = useRef(state.tracks);
+	const pendingMutationsRef = useRef(0);
 
 	useEffect(() => {
 		tracksRef.current = state.tracks;
 	}, [state.tracks]);
+
+	const runMutation = useCallback(async (fn) => {
+		pendingMutationsRef.current += 1;
+		try {
+			return await fn();
+		} finally {
+			pendingMutationsRef.current -= 1;
+		}
+	}, []);
 
 	const applyAlbumData = useCallback((key, data) => {
 		setState({
@@ -79,10 +89,13 @@ export function useAlbumStudio(albumId) {
 		let cancelled = false;
 
 		const timer = setInterval(() => {
+			if (pendingMutationsRef.current > 0) return;
 			adminApi
 				.getAlbum(albumId)
 				.then((data) => {
-					if (!cancelled) applyAlbumData(activeKey, data);
+					if (!cancelled && pendingMutationsRef.current === 0) {
+						applyAlbumData(activeKey, data);
+					}
 				})
 				.catch(() => {
 					// Игнорируем разовые сетевые сбои фонового опроса, чтобы не затирать UI
@@ -126,138 +139,161 @@ export function useAlbumStudio(albumId) {
 	}, []);
 
 	const updateAlbum = useCallback(
-		async (payload) => {
-			const { album: updated } = await adminApi.updateAlbum(albumId, payload);
-			setAlbum(updated);
-			return updated;
-		},
-		[albumId, setAlbum],
+		async (payload) =>
+			runMutation(async () => {
+				const { album: updated } = await adminApi.updateAlbum(albumId, payload);
+				setAlbum(updated);
+				return updated;
+			}),
+		[albumId, runMutation, setAlbum],
 	);
 
 	const uploadCover = useCallback(
-		async (file) => {
-			setIsUploadingCover(true);
-			try {
-				const { album: updated } = await adminApi.uploadAlbumCover(albumId, file);
-				setAlbum(updated);
-				return updated;
-			} finally {
-				setIsUploadingCover(false);
-			}
-		},
-		[albumId, setAlbum],
+		async (file) =>
+			runMutation(async () => {
+				setIsUploadingCover(true);
+				try {
+					const { album: updated } = await adminApi.uploadAlbumCover(albumId, file);
+					setAlbum(updated);
+					return updated;
+				} finally {
+					setIsUploadingCover(false);
+				}
+			}),
+		[albumId, runMutation, setAlbum],
 	);
 
 	const addTrack = useCallback(
-		async (payload) => {
-			const { track } = await adminApi.createTrack({
-				album_id: albumId,
-				disc_no: payload.disc_no || 1,
-				track_no: payload.track_no || tracksRef.current.length + 1,
-				...payload,
-			});
-			setState((prev) => ({
-				...prev,
-				tracks: [...prev.tracks, track],
-				album: prev.album
-					? { ...prev.album, track_count: prev.album.track_count + 1 }
-					: prev.album,
-			}));
-			return track;
-		},
-		[albumId],
+		async (payload) =>
+			runMutation(async () => {
+				const { track } = await adminApi.createTrack({
+					album_id: albumId,
+					disc_no: payload.disc_no || 1,
+					track_no: payload.track_no || tracksRef.current.length + 1,
+					...payload,
+				});
+				setState((prev) => ({
+					...prev,
+					tracks: [...prev.tracks, track],
+					album: prev.album
+						? { ...prev.album, track_count: prev.album.track_count + 1 }
+						: prev.album,
+				}));
+				return track;
+			}),
+		[albumId, runMutation],
 	);
 
 	const updateTrack = useCallback(
-		async (trackId, payload) => {
-			const { track } = await adminApi.updateTrack(trackId, payload);
-			setTracks((prev) => prev.map((t) => (t.id === trackId ? track : t)));
-			return track;
-		},
-		[setTracks],
-	);
-
-	const removeTrack = useCallback(async (trackId) => {
-		await adminApi.deleteTrack(trackId);
-		setState((prev) => ({
-			...prev,
-			tracks: prev.tracks.filter((t) => t.id !== trackId),
-			album: prev.album
-				? { ...prev.album, track_count: Math.max(0, prev.album.track_count - 1) }
-				: prev.album,
-		}));
-	}, []);
-
-	const uploadTrackAudio = useCallback(
-		async (trackId, file) => {
-			setUploadingTrackIds((prev) => ({ ...prev, [trackId]: true }));
-			try {
-				const { track } = await adminApi.uploadTrackAudio(trackId, file);
+		async (trackId, payload) =>
+			runMutation(async () => {
+				const { track } = await adminApi.updateTrack(trackId, payload);
 				setTracks((prev) => prev.map((t) => (t.id === trackId ? track : t)));
 				return track;
-			} finally {
-				setUploadingTrackIds((prev) => ({ ...prev, [trackId]: false }));
-			}
-		},
-		[setTracks],
+			}),
+		[runMutation, setTracks],
+	);
+
+	const removeTrack = useCallback(
+		async (trackId) =>
+			runMutation(async () => {
+				await adminApi.deleteTrack(trackId);
+				setState((prev) => ({
+					...prev,
+					tracks: prev.tracks.filter((t) => t.id !== trackId),
+					album: prev.album
+						? { ...prev.album, track_count: Math.max(0, prev.album.track_count - 1) }
+						: prev.album,
+				}));
+			}),
+		[runMutation],
+	);
+
+	const uploadTrackAudio = useCallback(
+		async (trackId, file) =>
+			runMutation(async () => {
+				setUploadingTrackIds((prev) => ({ ...prev, [trackId]: true }));
+				try {
+					const { track } = await adminApi.uploadTrackAudio(trackId, file);
+					setTracks((prev) => prev.map((t) => (t.id === trackId ? track : t)));
+					return track;
+				} finally {
+					setUploadingTrackIds((prev) => ({ ...prev, [trackId]: false }));
+				}
+			}),
+		[runMutation, setTracks],
 	);
 
 	const reprocessTrack = useCallback(
-		async (trackId) => {
-			const { track } = await adminApi.reprocessTrack(trackId);
-			setTracks((prev) => prev.map((t) => (t.id === trackId ? track : t)));
-			return track;
-		},
-		[setTracks],
+		async (trackId) =>
+			runMutation(async () => {
+				const { track } = await adminApi.reprocessTrack(trackId);
+				setTracks((prev) => prev.map((t) => (t.id === trackId ? track : t)));
+				return track;
+			}),
+		[runMutation, setTracks],
 	);
 
 	const reorderTracks = useCallback(
-		async (orderedTracks) => {
-			const previous = tracksRef.current;
-			setTracks(orderedTracks);
-			const items = orderedTracks.map((t, idx) => ({
-				track_id: t.id,
-				disc_no: t.disc_no || 1,
-				track_no: idx + 1,
-			}));
-			try {
-				const data = await adminApi.setAlbumTrackOrder(albumId, items);
-				setTracks(data.tracks);
-			} catch (err) {
-				// При ошибке API откатываем визуальный порядок обратно
-				setTracks(previous);
-				throw err;
-			}
-		},
-		[albumId, setTracks],
+		async (orderedTracks) =>
+			runMutation(async () => {
+				const previous = tracksRef.current;
+				setTracks(orderedTracks);
+				// Нумеруем треки последовательно внутри каждого диска
+				const discCounters = new Map();
+				const items = orderedTracks.map((t) => {
+					const discNo = Math.max(1, Number(t.disc_no) || 1);
+					const nextNo = (discCounters.get(discNo) ?? 0) + 1;
+					discCounters.set(discNo, nextNo);
+					return {
+						track_id: t.id,
+						disc_no: discNo,
+						track_no: nextNo,
+					};
+				});
+				try {
+					const data = await adminApi.setAlbumTrackOrder(albumId, items);
+					setTracks(data.tracks);
+				} catch (err) {
+					// При ошибке API откатываем визуальный порядок обратно
+					setTracks(previous);
+					throw err;
+				}
+			}),
+		[albumId, runMutation, setTracks],
 	);
 
 	const publish = useCallback(
-		async (publishedAt = null) => {
-			setIsPublishing(true);
-			try {
-				const { album: updated } = await adminApi.publishAlbum(albumId, publishedAt);
-				setState((prev) => ({
-					...prev,
-					album: updated,
-					loadedAtMs: Date.now(),
-				}));
-			} finally {
-				setIsPublishing(false);
-			}
-		},
-		[albumId],
+		async (publishedAt = null) =>
+			runMutation(async () => {
+				setIsPublishing(true);
+				try {
+					const { album: updated } = await adminApi.publishAlbum(albumId, publishedAt);
+					setState((prev) => ({
+						...prev,
+						album: updated,
+						loadedAtMs: Date.now(),
+					}));
+				} finally {
+					setIsPublishing(false);
+				}
+			}),
+		[albumId, runMutation],
 	);
 
-	const unpublish = useCallback(async () => {
-		setIsPublishing(true);
-		try {
-			const { album: updated } = await adminApi.unpublishAlbum(albumId);
-			setAlbum(updated);
-		} finally {
-			setIsPublishing(false);
-		}
-	}, [albumId, setAlbum]);
+	const unpublish = useCallback(
+		async () =>
+			runMutation(async () => {
+				setIsPublishing(true);
+				try {
+					const { album: updated } = await adminApi.unpublishAlbum(albumId);
+					setAlbum(updated);
+				} finally {
+					setIsPublishing(false);
+				}
+			}),
+		[albumId, runMutation, setAlbum],
+	);
 
 	const refresh = useCallback(() => {
 		setRefreshTick((t) => t + 1);

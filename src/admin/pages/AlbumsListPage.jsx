@@ -31,6 +31,7 @@ function AlbumsListPage() {
 	const [releaseDate, setReleaseDate] = useState("");
 	const [selectedArtistIds, setSelectedArtistIds] = useState([]);
 	const [isCreating, setIsCreating] = useState(false);
+	const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 	const { actionError, setActionError, runAction } = useActionError();
 
 	const toggleArtistId = (id) => {
@@ -66,7 +67,10 @@ function AlbumsListPage() {
 	};
 
 	const handleDelete = (album) =>
-		runAction(() => deleteAlbum(album.id), "Не удалось удалить альбом.");
+		runAction(async () => {
+			await deleteAlbum(album.id);
+			setConfirmDeleteId(null);
+		}, "Не удалось удалить альбом.");
 
 	return (
 		<div className="admin-page">
@@ -229,13 +233,32 @@ function AlbumsListPage() {
 											>
 												Open Studio
 											</Link>
-											<button
-												type="button"
-												className="admin-btn admin-btn-danger admin-btn-sm"
-												onClick={() => handleDelete(album)}
-											>
-												Delete
-											</button>
+											{confirmDeleteId === album.id ? (
+												<>
+													<button
+														type="button"
+														className="admin-btn admin-btn-danger admin-btn-sm"
+														onClick={() => handleDelete(album)}
+													>
+														Confirm
+													</button>
+													<button
+														type="button"
+														className="admin-btn admin-btn-ghost admin-btn-sm"
+														onClick={() => setConfirmDeleteId(null)}
+													>
+														Cancel
+													</button>
+												</>
+											) : (
+												<button
+													type="button"
+													className="admin-btn admin-btn-danger admin-btn-sm"
+													onClick={() => setConfirmDeleteId(album.id)}
+												>
+													Delete
+												</button>
+											)}
 										</div>
 									</td>
 								</tr>

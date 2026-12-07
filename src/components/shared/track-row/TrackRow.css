@@ -27,7 +27,6 @@
 		padding: 0 14px 0 10px;
 	}
 
-	&:hover,
 	&:focus-within {
 		background-color: var(--surface-hover);
 
@@ -39,6 +38,13 @@
 
 	@media (hover: hover) {
 		&:hover {
+			background-color: var(--surface-hover);
+
+			> .track-row-right > .track-row-like,
+			> .track-row-right > .track-row-more-btn {
+				opacity: 1;
+			}
+
 			> .track-row-left > .track-row-index {
 				> .track-row-indicator {
 					opacity: 0;
@@ -116,7 +122,6 @@
 			overflow: hidden;
 
 			> .track-row-cover-img {
-				display: block;
 				width: 100%;
 				height: 100%;
 				object-fit: cover;
@@ -438,29 +443,51 @@
 
 @media (max-width: 640px) {
 	.track-row {
-		height: 54px;
+		height: 56px;
 		padding: 0 10px;
 		gap: 10px;
-		border-radius: 12px;
+		border-radius: 13px;
 
 		&.has-cover {
-			height: 58px;
-			padding: 0 10px 0 8px;
+			height: 60px;
+			padding: 0 8px 0 8px;
+		}
+
+		&:active {
+			background-color: var(--surface-hover);
+			transform: scale(0.988);
 		}
 
 		> .track-row-left {
 			gap: 10px;
 
 			> .track-row-cover {
-				width: 40px;
-				height: 40px;
-				border-radius: 9px;
+				width: 42px;
+				height: 42px;
+				border-radius: 10px;
 			}
 		}
 
 		> .track-row-right {
-			gap: 6px;
+			gap: 4px;
+
+			> .track-row-like,
+			> .track-row-more-btn {
+				width: 38px;
+				height: 38px;
+			}
+
+			> .track-row-duration {
+				font-size: 10.5px;
+				min-width: 30px;
+			}
 		}
+	}
+}
+
+@media (max-width: 520px) {
+	.track-row > .track-row-right > .track-row-lyrics-btn {
+		display: none;
 	}
 }
 

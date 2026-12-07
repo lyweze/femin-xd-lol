@@ -36,13 +36,21 @@ export function useHorizontalScroll() {
 		let startX = 0;
 		let startScrollLeft = 0;
 		let moved = false;
+		let resetMovedTimer = null;
 
 		const onWheel = (e) => {
 			if (e.deltaY === 0) return;
-			// Если пользователь скроллит вертикально мышью, переводим дельту в горизонталь
+			// Если пользователь скроллит вертикально мышью, переводим дельту в горизонталь,
+			// только если полка переполнена и может прокрутиться в выбранном направлении
 			if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-				e.preventDefault();
-				slider.scrollLeft += e.deltaY;
+				const maxScroll = slider.scrollWidth - slider.clientWidth;
+				if (maxScroll <= 1) return;
+				const canScrollRight = e.deltaY > 0 && slider.scrollLeft < maxScroll - 1;
+				const canScrollLeft = e.deltaY < 0 && slider.scrollLeft > 1;
+				if (canScrollRight || canScrollLeft) {
+					e.preventDefault();
+					slider.scrollLeft += e.deltaY;
+				}
 			}
 		};
 
@@ -75,7 +83,8 @@ export function useHorizontalScroll() {
 
 			// Сбрасываем флаг на следующем тике после того, как обработается capture-клик
 			if (moved) {
-				setTimeout(() => {
+				clearTimeout(resetMovedTimer);
+				resetMovedTimer = setTimeout(() => {
 					moved = false;
 				}, 0);
 			}
@@ -107,6 +116,7 @@ export function useHorizontalScroll() {
 		slider.addEventListener("click", onClickCapture, true);
 
 		return () => {
+			clearTimeout(resetMovedTimer);
 			scrollTracker.cleanup();
 			detachWindowDrag();
 			slider.removeEventListener("wheel", onWheel);

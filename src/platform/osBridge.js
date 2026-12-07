@@ -106,8 +106,11 @@ export function syncOsPlaybackMetadata({
 				album: track.album_title || "",
 				artwork: buildMediaArtwork(track.cover),
 			});
+			ms.playbackState = isPlaying ? "playing" : "paused";
+		} else {
+			ms.metadata = null;
+			ms.playbackState = "none";
 		}
-		ms.playbackState = isPlaying ? "playing" : "paused";
 	}
 
 	if (typeof window !== "undefined" && window.__ELECTRON_BRIDGE__?.syncPlayback) {
@@ -170,9 +173,10 @@ export function syncOsPlaybackPosition({ durationMs, positionMs, isPlaying }) {
 	}
 
 	try {
+		// По спецификации MediaSession playbackRate обязан быть > 0; паузу отражает playbackState
 		navigator.mediaSession.setPositionState({
 			duration,
-			playbackRate: isPlaying ? 1 : 0,
+			playbackRate: 1,
 			position,
 		});
 	} catch {

@@ -52,15 +52,8 @@ export function subscribeLyricsChanges(listener) {
 	};
 }
 
-/**
- * Возвращает тексты трека с приоритетом:
- * 1) локальная сохранённая версия из Admin Studio (`localStorage`),
- * 2) загруженный файл `public/temp/<папка>/lyrics.lrc`,
- * 3) встроенный `MOCK_LYRICS`.
- */
-export function getLocalTrackLyrics(trackId) {
+function resolveTrackLyrics(trackId, overrides) {
 	if (!trackId) return [];
-	const overrides = readStoredOverridesMap();
 	if (Object.hasOwn(overrides, trackId)) {
 		return cloneList(overrides[trackId]);
 	}
@@ -72,6 +65,17 @@ export function getLocalTrackLyrics(trackId) {
 }
 
 /**
+ * Возвращает тексты трека с приоритетом:
+ * 1) локальная сохранённая версия из Admin Studio (`localStorage`),
+ * 2) загруженный файл `public/temp/<папка>/lyrics.lrc`,
+ * 3) встроенный `MOCK_LYRICS`.
+ */
+export function getLocalTrackLyrics(trackId) {
+	if (!trackId) return [];
+	return resolveTrackLyrics(trackId, readStoredOverridesMap());
+}
+
+/**
  * Возвращает актуальный снимок `{ [trackId]: AdminLyrics[] }` для всех переданных треков.
  */
 export function getLyricsSnapshotForTracks(tracks = []) {
@@ -80,7 +84,7 @@ export function getLyricsSnapshotForTracks(tracks = []) {
 
 	for (const track of tracks) {
 		if (!track?.id) continue;
-		const items = getLocalTrackLyrics(track.id);
+		const items = resolveTrackLyrics(track.id, overrides);
 		if (items.length > 0) {
 			result[track.id] = items;
 		}
@@ -178,6 +182,8 @@ export function syncTrackLyricsDraft(
 			synced: parsed.synced,
 			offset_ms: parsed.offsetMs || 0,
 			lines: parsed.lines,
+			source: "manual",
+			updated_at: new Date().toISOString(),
 		});
 	}
 }
@@ -227,7 +233,7 @@ async function probeSingleTempLyrics(track) {
 			notifyLyricsChanged();
 			return entry;
 		} catch {
-			tempLyricsCache.set(track.id, null);
+			// При временной сетевой ошибке не кэшируем null, чтобы разрешить повторную попытку
 			return null;
 		} finally {
 			pendingTempProbes.delete(track.id);

@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { readStorageJson, writeStorageJson } from "../utils/storage.js";
 import { AuthContext } from "./authContext.js";
 
@@ -46,21 +46,28 @@ function readStoredUser() {
  */
 export function AuthProvider({ children }) {
 	const [user, setUser] = useState(readStoredUser);
-	const [isLoading] = useState(false);
 	const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+
+	useEffect(() => {
+		if (user) {
+			writeStorageJson(ACCOUNT_STORAGE_KEY, user);
+		} else {
+			try {
+				localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+			} catch {
+				// Игнорируем ошибку доступа к localStorage
+			}
+		}
+	}, [user]);
 
 	const updateUsername = useCallback((rawName) => {
 		const cleanName = String(rawName || "").trim().slice(0, 40) || DEFAULT_USERNAME;
-		setUser((prev) => {
-			const nextUser = {
-				...(prev || INITIAL_LOCAL_USER),
-				username: cleanName,
-				role: "admin",
-				mode: "LOCAL",
-			};
-			writeStorageJson(ACCOUNT_STORAGE_KEY, nextUser);
-			return nextUser;
-		});
+		setUser((prev) => ({
+			...(prev || INITIAL_LOCAL_USER),
+			username: cleanName,
+			role: "admin",
+			mode: "LOCAL",
+		}));
 		return cleanName;
 	}, []);
 
@@ -80,7 +87,6 @@ export function AuthProvider({ children }) {
 			role: "admin",
 			mode: "LOCAL",
 		};
-		writeStorageJson(ACCOUNT_STORAGE_KEY, nextUser);
 		setUser(nextUser);
 	}, []);
 
@@ -91,7 +97,7 @@ export function AuthProvider({ children }) {
 	const value = useMemo(
 		() => ({
 			user,
-			isLoading,
+			isLoading: false,
 			isAuthenticated: Boolean(user),
 			// Оставляем админ-права активными для локальных профилей
 			isAdmin: Boolean(user),
@@ -104,7 +110,6 @@ export function AuthProvider({ children }) {
 		}),
 		[
 			user,
-			isLoading,
 			isAccountModalOpen,
 			openAccountModal,
 			closeAccountModal,

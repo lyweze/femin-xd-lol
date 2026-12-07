@@ -2,9 +2,10 @@
 // Мобильная нижняя шторка плейлистов, Избранного и профиля (`MobileMenuSheet`)
 // Поддерживает закрытие тапом по фону, клавишей Escape и свайпом вниз.
 // ============================================================================
+import { useMemo } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/authContext.js";
-import { usePlayerState } from "../../../context/playerContexts.js";
+import { useLibraryState } from "../../../context/playerContexts.js";
 import { useEscapeKey } from "../../../hooks/useEscapeKey.js";
 import { useSwipeToDismiss } from "../../../hooks/useSwipeToDismiss.js";
 import { formatTrackCount, getAccountSummary } from "../../../utils/format.js";
@@ -24,7 +25,16 @@ const FAVOURITES_SHEET_ITEM = {
 function MobileMenuSheet({ isOpen, onClose, onCreatePlaylist }) {
 	const navigate = useNavigate();
 	const { user, isAdmin, openAccountModal } = useAuth();
-	const { likedIds, playlists } = usePlayerState();
+	const { likedIds, playlists, catalogTracks } = useLibraryState();
+
+	const catalogIdSet = useMemo(
+		() => new Set(catalogTracks.map((t) => t.id)),
+		[catalogTracks],
+	);
+	const likedCount = useMemo(
+		() => likedIds.filter((id) => catalogIdSet.has(id)).length,
+		[likedIds, catalogIdSet],
+	);
 
 	const { dragOffsetY, isSwiping, touchHandlers } = useSwipeToDismiss({
 		enabled: isOpen,
@@ -97,7 +107,7 @@ function MobileMenuSheet({ isOpen, onClose, onCreatePlaylist }) {
 						<div className="mobile-sheet-playlist-meta">
 							<span className="mobile-sheet-playlist-name">Favourites</span>
 							<span className="mobile-sheet-playlist-sub">
-								{formatTrackCount(likedIds.length)}
+								{formatTrackCount(likedCount)}
 							</span>
 						</div>
 					</NavLink>
@@ -115,7 +125,11 @@ function MobileMenuSheet({ isOpen, onClose, onCreatePlaylist }) {
 							<div className="mobile-sheet-playlist-meta">
 								<span className="mobile-sheet-playlist-name">{playlist.title}</span>
 								<span className="mobile-sheet-playlist-sub">
-									{formatTrackCount(playlist.track_ids?.length ?? 0)}
+									{formatTrackCount(
+										(playlist.track_ids ?? []).filter((id) =>
+											catalogIdSet.has(id),
+										).length,
+									)}
 								</span>
 							</div>
 						</NavLink>

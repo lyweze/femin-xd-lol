@@ -42,6 +42,8 @@
 	--layout-inset: 14px;
 	--titlebar-height: 0px;
 	--mobile-tabbar-height: 58px;
+	--mobile-tabbar-offset: max(10px, env(safe-area-inset-bottom, 0px));
+	--mobile-tabbar-total: calc(var(--mobile-tabbar-height) + var(--mobile-tabbar-offset));
 }
 
 @media (max-width: 1024px) {

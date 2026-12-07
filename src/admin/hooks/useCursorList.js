@@ -1,7 +1,9 @@
 // ============================================================================
 // Универсальный хук курсорной пагинации для списков Admin Studio
 // ============================================================================
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
+
+const SEARCH_DEBOUNCE_MS = 220;
 
 /**
  * Управляет загрузкой первой страницы по фильтрам, догрузкой через `next_cursor`,
@@ -21,28 +23,45 @@ export function useCursorList(fetcher, initialParams = {}) {
 		error: null,
 	});
 
+	const requestGenRef = useRef(0);
+	const prevQueryRef = useRef(params.q);
+
 	useEffect(() => {
 		let cancelled = false;
+		const gen = ++requestGenRef.current;
+		const queryChanged = params.q !== prevQueryRef.current;
+		prevQueryRef.current = params.q;
 
-		fetcher({ ...params, cursor: null })
-			.then((data) => {
-				if (cancelled) return;
-				setState({
-					items: data.items ?? [],
-					nextCursor: data.next_cursor ?? null,
-					fetchedKey: activeKey,
-					error: null,
+		const runFetch = () => {
+			fetcher({ ...params, cursor: null })
+				.then((data) => {
+					if (cancelled || requestGenRef.current !== gen) return;
+					setState({
+						items: data.items ?? [],
+						nextCursor: data.next_cursor ?? null,
+						fetchedKey: activeKey,
+						error: null,
+					});
+				})
+				.catch((err) => {
+					if (cancelled || requestGenRef.current !== gen) return;
+					setState((prev) => ({
+						...prev,
+						fetchedKey: activeKey,
+						error: err,
+					}));
 				});
-			})
-			.catch((err) => {
-				if (cancelled) return;
-				setState((prev) => ({
-					...prev,
-					fetchedKey: activeKey,
-					error: err,
-				}));
-			});
+		};
 
+		if (queryChanged) {
+			const timer = setTimeout(runFetch, SEARCH_DEBOUNCE_MS);
+			return () => {
+				cancelled = true;
+				clearTimeout(timer);
+			};
+		}
+
+		runFetch();
 		return () => {
 			cancelled = true;
 		};
@@ -58,9 +77,11 @@ export function useCursorList(fetcher, initialParams = {}) {
 	/** Догружает следующую страницу, добавляя записи в конец текущего списка */
 	const loadMore = useCallback(async () => {
 		if (!state.nextCursor || isLoadingMore) return;
+		const gen = requestGenRef.current;
 		setIsLoadingMore(true);
 		try {
 			const data = await fetcher({ ...params, cursor: state.nextCursor });
+			if (requestGenRef.current !== gen) return;
 			setState((prev) => ({
 				...prev,
 				items: [...prev.items, ...(data.items ?? [])],
@@ -68,9 +89,12 @@ export function useCursorList(fetcher, initialParams = {}) {
 				error: null,
 			}));
 		} catch (err) {
+			if (requestGenRef.current !== gen) return;
 			setState((prev) => ({ ...prev, error: err }));
 		} finally {
-			setIsLoadingMore(false);
+			if (requestGenRef.current === gen) {
+				setIsLoadingMore(false);
+			}
 		}
 	}, [fetcher, params, state.nextCursor, isLoadingMore]);
 
