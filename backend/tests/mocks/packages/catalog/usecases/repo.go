@@ -10,6 +10,7 @@ import (
 	"context"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/dto"
 	mock "github.com/stretchr/testify/mock"
+	"time"
 )
 
 // NewMockRepo creates a new instance of MockRepo. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -46,6 +47,80 @@ type MockRepo_Expecter struct {
 
 func (_m *MockRepo) EXPECT() *MockRepo_Expecter {
 	return &MockRepo_Expecter{mock: &_m.Mock}
+}
+
+// ClaimAudio provides a mock function for the type MockRepo
+func (_mock *MockRepo) ClaimAudio(ctx context.Context, now time.Time, expired time.Time) (*dto.AudioJob, error) {
+	ret := _mock.Called(ctx, now, expired)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClaimAudio")
+	}
+
+	var r0 *dto.AudioJob
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, time.Time) (*dto.AudioJob, error)); ok {
+		return returnFunc(ctx, now, expired)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Time, time.Time) *dto.AudioJob); ok {
+		r0 = returnFunc(ctx, now, expired)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.AudioJob)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, time.Time, time.Time) error); ok {
+		r1 = returnFunc(ctx, now, expired)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepo_ClaimAudio_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimAudio'
+type MockRepo_ClaimAudio_Call struct {
+	*mock.Call
+}
+
+// ClaimAudio is a helper method to define mock.On call
+//   - ctx context.Context
+//   - now time.Time
+//   - expired time.Time
+func (_e *MockRepo_Expecter) ClaimAudio(ctx any, now any, expired any) *MockRepo_ClaimAudio_Call {
+	return &MockRepo_ClaimAudio_Call{Call: _e.mock.On("ClaimAudio", ctx, now, expired)}
+}
+
+func (_c *MockRepo_ClaimAudio_Call) Run(run func(ctx context.Context, now time.Time, expired time.Time)) *MockRepo_ClaimAudio_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 time.Time
+		if args[1] != nil {
+			arg1 = args[1].(time.Time)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepo_ClaimAudio_Call) Return(audioJob *dto.AudioJob, err error) *MockRepo_ClaimAudio_Call {
+	_c.Call.Return(audioJob, err)
+	return _c
+}
+
+func (_c *MockRepo_ClaimAudio_Call) RunAndReturn(run func(ctx context.Context, now time.Time, expired time.Time) (*dto.AudioJob, error)) *MockRepo_ClaimAudio_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // CountArtistUsage provides a mock function for the type MockRepo
@@ -479,6 +554,72 @@ func (_c *MockRepo_DeleteTrack_Call) Return(err error) *MockRepo_DeleteTrack_Cal
 }
 
 func (_c *MockRepo_DeleteTrack_Call) RunAndReturn(run func(ctx context.Context, cmd dto.DeleteTrackCommand) error) *MockRepo_DeleteTrack_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FinishAudio provides a mock function for the type MockRepo
+func (_mock *MockRepo) FinishAudio(ctx context.Context, cmd dto.FinishAudioCommand) (bool, error) {
+	ret := _mock.Called(ctx, cmd)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FinishAudio")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, dto.FinishAudioCommand) (bool, error)); ok {
+		return returnFunc(ctx, cmd)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, dto.FinishAudioCommand) bool); ok {
+		r0 = returnFunc(ctx, cmd)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, dto.FinishAudioCommand) error); ok {
+		r1 = returnFunc(ctx, cmd)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepo_FinishAudio_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FinishAudio'
+type MockRepo_FinishAudio_Call struct {
+	*mock.Call
+}
+
+// FinishAudio is a helper method to define mock.On call
+//   - ctx context.Context
+//   - cmd dto.FinishAudioCommand
+func (_e *MockRepo_Expecter) FinishAudio(ctx any, cmd any) *MockRepo_FinishAudio_Call {
+	return &MockRepo_FinishAudio_Call{Call: _e.mock.On("FinishAudio", ctx, cmd)}
+}
+
+func (_c *MockRepo_FinishAudio_Call) Run(run func(ctx context.Context, cmd dto.FinishAudioCommand)) *MockRepo_FinishAudio_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 dto.FinishAudioCommand
+		if args[1] != nil {
+			arg1 = args[1].(dto.FinishAudioCommand)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepo_FinishAudio_Call) Return(b bool, err error) *MockRepo_FinishAudio_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockRepo_FinishAudio_Call) RunAndReturn(run func(ctx context.Context, cmd dto.FinishAudioCommand) (bool, error)) *MockRepo_FinishAudio_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1007,6 +1148,74 @@ func (_c *MockRepo_ListTracks_Call) Return(listTracksResult dto.ListTracksResult
 }
 
 func (_c *MockRepo_ListTracks_Call) RunAndReturn(run func(ctx context.Context, q dto.ListTracksQuery) (dto.ListTracksResult, error)) *MockRepo_ListTracks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// QueueAudio provides a mock function for the type MockRepo
+func (_mock *MockRepo) QueueAudio(ctx context.Context, cmd dto.QueueAudioCommand) ([]string, error) {
+	ret := _mock.Called(ctx, cmd)
+
+	if len(ret) == 0 {
+		panic("no return value specified for QueueAudio")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, dto.QueueAudioCommand) ([]string, error)); ok {
+		return returnFunc(ctx, cmd)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, dto.QueueAudioCommand) []string); ok {
+		r0 = returnFunc(ctx, cmd)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, dto.QueueAudioCommand) error); ok {
+		r1 = returnFunc(ctx, cmd)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRepo_QueueAudio_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'QueueAudio'
+type MockRepo_QueueAudio_Call struct {
+	*mock.Call
+}
+
+// QueueAudio is a helper method to define mock.On call
+//   - ctx context.Context
+//   - cmd dto.QueueAudioCommand
+func (_e *MockRepo_Expecter) QueueAudio(ctx any, cmd any) *MockRepo_QueueAudio_Call {
+	return &MockRepo_QueueAudio_Call{Call: _e.mock.On("QueueAudio", ctx, cmd)}
+}
+
+func (_c *MockRepo_QueueAudio_Call) Run(run func(ctx context.Context, cmd dto.QueueAudioCommand)) *MockRepo_QueueAudio_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 dto.QueueAudioCommand
+		if args[1] != nil {
+			arg1 = args[1].(dto.QueueAudioCommand)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRepo_QueueAudio_Call) Return(strings []string, err error) *MockRepo_QueueAudio_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockRepo_QueueAudio_Call) RunAndReturn(run func(ctx context.Context, cmd dto.QueueAudioCommand) ([]string, error)) *MockRepo_QueueAudio_Call {
 	_c.Call.Return(run)
 	return _c
 }

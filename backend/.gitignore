@@ -1,2 +1,4 @@
 bin/
 build/local/.env
+/data/audio/
+/data/images/

@@ -254,6 +254,11 @@ type AdminListArtists200Reply struct {
 	NextCursor *string       `json:"next_cursor,omitempty"`
 }
 
+// AdminListTrackLyrics200Reply defines model for AdminListTrackLyrics200Reply.
+type AdminListTrackLyrics200Reply struct {
+	Items []AdminLyrics `json:"items"`
+}
+
 // AdminListTracks200Reply defines model for AdminListTracks200Reply.
 type AdminListTracks200Reply struct {
 	Items      []AdminTrack `json:"items"`
@@ -266,10 +271,53 @@ type AdminListUsers200Reply struct {
 	NextCursor *string     `json:"next_cursor,omitempty"`
 }
 
+// AdminLyrics defines model for AdminLyrics.
+type AdminLyrics struct {
+	Language  string            `json:"language"`
+	Lines     []AdminLyricsLine `json:"lines"`
+	OffsetMs  int               `json:"offset_ms"`
+	Source    string            `json:"source"`
+	Synced    bool              `json:"synced"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
+
+// AdminLyricsLine defines model for AdminLyricsLine.
+type AdminLyricsLine struct {
+	// EndMs Конец строки. `null`, если строка длится до следующей
+	EndMs *int `json:"end_ms,omitempty"`
+
+	// StartMs Начало строки от начала трека. У несинхронизированного текста `0`
+	StartMs *int               `json:"start_ms"`
+	Text    *string            `json:"text"`
+	Words   *[]AdminLyricsWord `json:"words,omitempty"`
+}
+
+// AdminLyricsReply defines model for AdminLyricsReply.
+type AdminLyricsReply struct {
+	Lyrics AdminLyrics `json:"lyrics"`
+}
+
+// AdminLyricsWord defines model for AdminLyricsWord.
+type AdminLyricsWord struct {
+	EndMs   *int    `json:"end_ms"`
+	StartMs *int    `json:"start_ms"`
+	Text    *string `json:"text"`
+}
+
 // AdminPublishAlbumRequest defines model for AdminPublishAlbumRequest.
 type AdminPublishAlbumRequest struct {
 	// PublishedAt Дата в будущем для отложенного релиза. Без неё публикуется сразу
 	PublishedAt *time.Time `json:"published_at,omitempty"`
+}
+
+// AdminPutTrackLyricsRequest defines model for AdminPutTrackLyricsRequest.
+type AdminPutTrackLyricsRequest struct {
+	Lines    []AdminLyricsLine `json:"lines"`
+	OffsetMs *int              `json:"offset_ms,omitempty"`
+
+	// Source Откуда взят текст, например `lrc` или `whisper`
+	Source *string `json:"source,omitempty"`
+	Synced *bool   `json:"synced"`
 }
 
 // AdminSetAlbumTrackOrderRequest defines model for AdminSetAlbumTrackOrderRequest.
@@ -420,6 +468,9 @@ type ArtistId = openapi_types.UUID
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// Language defines model for Language.
+type Language = string
+
 // Limit defines model for Limit.
 type Limit = int
 
@@ -444,8 +495,14 @@ type InternalServerError = ErrorReply
 // NotFoundError defines model for NotFoundError.
 type NotFoundError = ErrorReply
 
+// PayloadTooLargeError defines model for PayloadTooLargeError.
+type PayloadTooLargeError = ErrorReply
+
 // UnauthorizedError defines model for UnauthorizedError.
 type UnauthorizedError = ErrorReply
+
+// UnsupportedMediaTypeError defines model for UnsupportedMediaTypeError.
+type UnsupportedMediaTypeError = ErrorReply
 
 // ValidationError defines model for ValidationError.
 type ValidationError = ErrorReply
@@ -534,6 +591,9 @@ type AdminCreateTrackJSONRequestBody = AdminCreateTrackRequest
 // AdminUpdateTrackJSONRequestBody defines body for AdminUpdateTrack for application/json ContentType.
 type AdminUpdateTrackJSONRequestBody = AdminUpdateTrackRequest
 
+// AdminPutTrackLyricsJSONRequestBody defines body for AdminPutTrackLyrics for application/json ContentType.
+type AdminPutTrackLyricsJSONRequestBody = AdminPutTrackLyricsRequest
+
 // AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
 type AdminCreateUserJSONRequestBody = AdminCreateUserRequest
 
@@ -557,6 +617,9 @@ type ServerInterface interface {
 	// AdminUpdateAlbum Изменить альбом
 	// (PATCH /admin/v1/albums/{album_id})
 	AdminUpdateAlbum(w http.ResponseWriter, r *http.Request, albumId AlbumId)
+	// AdminUploadAlbumCover Загрузить обложку
+	// (PUT /admin/v1/albums/{album_id}/cover)
+	AdminUploadAlbumCover(w http.ResponseWriter, r *http.Request, albumId AlbumId)
 	// AdminPublishAlbum Опубликовать альбом
 	// (POST /admin/v1/albums/{album_id}/publish)
 	AdminPublishAlbum(w http.ResponseWriter, r *http.Request, albumId AlbumId)
@@ -581,6 +644,9 @@ type ServerInterface interface {
 	// AdminUpdateArtist Изменить артиста
 	// (PATCH /admin/v1/artists/{artist_id})
 	AdminUpdateArtist(w http.ResponseWriter, r *http.Request, artistId ArtistId)
+	// AdminUploadArtistAvatar Загрузить аватар артиста
+	// (PUT /admin/v1/artists/{artist_id}/avatar)
+	AdminUploadArtistAvatar(w http.ResponseWriter, r *http.Request, artistId ArtistId)
 	// AdminListTracks Список треков
 	// (GET /admin/v1/tracks)
 	AdminListTracks(w http.ResponseWriter, r *http.Request, params AdminListTracksParams)
@@ -596,6 +662,21 @@ type ServerInterface interface {
 	// AdminUpdateTrack Изменить трек
 	// (PATCH /admin/v1/tracks/{track_id})
 	AdminUpdateTrack(w http.ResponseWriter, r *http.Request, trackId TrackId)
+	// AdminUploadTrackAudio Загрузить аудио
+	// (PUT /admin/v1/tracks/{track_id}/audio)
+	AdminUploadTrackAudio(w http.ResponseWriter, r *http.Request, trackId TrackId)
+	// AdminListTrackLyrics Тексты трека
+	// (GET /admin/v1/tracks/{track_id}/lyrics)
+	AdminListTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId)
+	// AdminDeleteTrackLyrics Удалить текст на языке
+	// (DELETE /admin/v1/tracks/{track_id}/lyrics/{language})
+	AdminDeleteTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, language Language)
+	// AdminPutTrackLyrics Сохранить текст на языке
+	// (PUT /admin/v1/tracks/{track_id}/lyrics/{language})
+	AdminPutTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, language Language)
+	// AdminReprocessTrack Повторить обработку
+	// (POST /admin/v1/tracks/{track_id}/reprocess)
+	AdminReprocessTrack(w http.ResponseWriter, r *http.Request, trackId TrackId)
 	// AdminListUsers Список пользователей
 	// (GET /admin/v1/users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request, params AdminListUsersParams)
@@ -771,6 +852,32 @@ func (siw *ServerInterfaceWrapper) AdminUpdateAlbum(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminUpdateAlbum(w, r, albumId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUploadAlbumCover operation middleware
+func (siw *ServerInterfaceWrapper) AdminUploadAlbumCover(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "album_id" -------------
+	var albumId AlbumId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "album_id", r.PathValue("album_id"), &albumId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "album_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUploadAlbumCover(w, r, albumId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1009,6 +1116,32 @@ func (siw *ServerInterfaceWrapper) AdminUpdateArtist(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// AdminUploadArtistAvatar operation middleware
+func (siw *ServerInterfaceWrapper) AdminUploadArtistAvatar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artist_id" -------------
+	var artistId ArtistId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artist_id", r.PathValue("artist_id"), &artistId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artist_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUploadArtistAvatar(w, r, artistId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminListTracks operation middleware
 func (siw *ServerInterfaceWrapper) AdminListTracks(w http.ResponseWriter, r *http.Request) {
 
@@ -1177,6 +1310,154 @@ func (siw *ServerInterfaceWrapper) AdminUpdateTrack(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminUpdateTrack(w, r, trackId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUploadTrackAudio operation middleware
+func (siw *ServerInterfaceWrapper) AdminUploadTrackAudio(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUploadTrackAudio(w, r, trackId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListTrackLyrics operation middleware
+func (siw *ServerInterfaceWrapper) AdminListTrackLyrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListTrackLyrics(w, r, trackId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteTrackLyrics operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteTrackLyrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "language" -------------
+	var language Language
+
+	err = runtime.BindStyledParameterWithOptions("simple", "language", r.PathValue("language"), &language, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "language", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteTrackLyrics(w, r, trackId, language)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPutTrackLyrics operation middleware
+func (siw *ServerInterfaceWrapper) AdminPutTrackLyrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "language" -------------
+	var language Language
+
+	err = runtime.BindStyledParameterWithOptions("simple", "language", r.PathValue("language"), &language, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "language", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPutTrackLyrics(w, r, trackId, language)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminReprocessTrack operation middleware
+func (siw *ServerInterfaceWrapper) AdminReprocessTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminReprocessTrack(w, r, trackId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1423,11 +1704,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/v1/artists/{artist_id}", wrapper.AdminDeleteArtist)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/artists/{artist_id}", wrapper.AdminGetArtist)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/admin/v1/artists/{artist_id}", wrapper.AdminUpdateArtist)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/artists/{artist_id}/avatar", wrapper.AdminUploadArtistAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/albums", wrapper.AdminListAlbums)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/v1/albums", wrapper.AdminCreateAlbum)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/v1/albums/{album_id}", wrapper.AdminDeleteAlbum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/albums/{album_id}", wrapper.AdminGetAlbum)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/admin/v1/albums/{album_id}", wrapper.AdminUpdateAlbum)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/albums/{album_id}/cover", wrapper.AdminUploadAlbumCover)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/albums/{album_id}/track-order", wrapper.AdminSetAlbumTrackOrder)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/v1/albums/{album_id}/publish", wrapper.AdminPublishAlbum)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/v1/albums/{album_id}/unpublish", wrapper.AdminUnpublishAlbum)
@@ -1436,6 +1719,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/v1/tracks/{track_id}", wrapper.AdminDeleteTrack)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/tracks/{track_id}", wrapper.AdminGetTrack)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/admin/v1/tracks/{track_id}", wrapper.AdminUpdateTrack)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/tracks/{track_id}/audio", wrapper.AdminUploadTrackAudio)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/v1/tracks/{track_id}/reprocess", wrapper.AdminReprocessTrack)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/tracks/{track_id}/lyrics", wrapper.AdminListTrackLyrics)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/v1/tracks/{track_id}/lyrics/{language}", wrapper.AdminDeleteTrackLyrics)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/tracks/{track_id}/lyrics/{language}", wrapper.AdminPutTrackLyrics)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/v1/users", wrapper.AdminListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/v1/users", wrapper.AdminCreateUser)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/v1/users/{user_id}/role", wrapper.AdminSetUserRole)
@@ -1451,7 +1739,11 @@ type InternalServerErrorJSONResponse ErrorReply
 
 type NotFoundErrorJSONResponse ErrorReply
 
+type PayloadTooLargeErrorJSONResponse ErrorReply
+
 type UnauthorizedErrorJSONResponse ErrorReply
+
+type UnsupportedMediaTypeErrorJSONResponse ErrorReply
 
 type ValidationErrorJSONResponse ErrorReply
 
@@ -1853,6 +2145,120 @@ type AdminUpdateAlbum500JSONResponse struct {
 }
 
 func (response AdminUpdateAlbum500JSONResponse) VisitAdminUpdateAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCoverRequestObject struct {
+	AlbumId     AlbumId `json:"album_id"`
+	ContentType string
+	Body        io.Reader
+}
+
+type AdminUploadAlbumCoverResponseObject interface {
+	VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error
+}
+
+type AdminUploadAlbumCover200JSONResponse AdminAlbumReply
+
+func (response AdminUploadAlbumCover200JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminUploadAlbumCover401JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminUploadAlbumCover403JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminUploadAlbumCover404JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover413JSONResponse struct {
+	PayloadTooLargeErrorJSONResponse
+}
+
+func (response AdminUploadAlbumCover413JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover415JSONResponse struct {
+	UnsupportedMediaTypeErrorJSONResponse
+}
+
+func (response AdminUploadAlbumCover415JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadAlbumCover500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminUploadAlbumCover500JSONResponse) VisitAdminUploadAlbumCoverResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2571,6 +2977,120 @@ func (response AdminUpdateArtist500JSONResponse) VisitAdminUpdateArtistResponse(
 	return err
 }
 
+type AdminUploadArtistAvatarRequestObject struct {
+	ArtistId    ArtistId `json:"artist_id"`
+	ContentType string
+	Body        io.Reader
+}
+
+type AdminUploadArtistAvatarResponseObject interface {
+	VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error
+}
+
+type AdminUploadArtistAvatar200JSONResponse AdminArtistReply
+
+func (response AdminUploadArtistAvatar200JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminUploadArtistAvatar401JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminUploadArtistAvatar403JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminUploadArtistAvatar404JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar413JSONResponse struct {
+	PayloadTooLargeErrorJSONResponse
+}
+
+func (response AdminUploadArtistAvatar413JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar415JSONResponse struct {
+	UnsupportedMediaTypeErrorJSONResponse
+}
+
+func (response AdminUploadArtistAvatar415JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadArtistAvatar500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminUploadArtistAvatar500JSONResponse) VisitAdminUploadArtistAvatarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AdminListTracksRequestObject struct {
 	Params AdminListTracksParams
 }
@@ -2980,6 +3500,479 @@ func (response AdminUpdateTrack500JSONResponse) VisitAdminUpdateTrackResponse(w 
 	return err
 }
 
+type AdminUploadTrackAudioRequestObject struct {
+	TrackId     TrackId `json:"track_id"`
+	ContentType string
+	Body        io.Reader
+}
+
+type AdminUploadTrackAudioResponseObject interface {
+	VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error
+}
+
+type AdminUploadTrackAudio202JSONResponse AdminTrackReply
+
+func (response AdminUploadTrackAudio202JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminUploadTrackAudio401JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminUploadTrackAudio403JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminUploadTrackAudio404JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio409JSONResponse struct{ ConflictErrorJSONResponse }
+
+func (response AdminUploadTrackAudio409JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio413JSONResponse struct {
+	PayloadTooLargeErrorJSONResponse
+}
+
+func (response AdminUploadTrackAudio413JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio415JSONResponse struct {
+	UnsupportedMediaTypeErrorJSONResponse
+}
+
+func (response AdminUploadTrackAudio415JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminUploadTrackAudio500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminUploadTrackAudio500JSONResponse) VisitAdminUploadTrackAudioResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListTrackLyricsRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+}
+
+type AdminListTrackLyricsResponseObject interface {
+	VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error
+}
+
+type AdminListTrackLyrics200JSONResponse AdminListTrackLyrics200Reply
+
+func (response AdminListTrackLyrics200JSONResponse) VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListTrackLyrics401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminListTrackLyrics401JSONResponse) VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListTrackLyrics403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminListTrackLyrics403JSONResponse) VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListTrackLyrics404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminListTrackLyrics404JSONResponse) VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListTrackLyrics500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminListTrackLyrics500JSONResponse) VisitAdminListTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteTrackLyricsRequestObject struct {
+	TrackId  TrackId  `json:"track_id"`
+	Language Language `json:"language"`
+}
+
+type AdminDeleteTrackLyricsResponseObject interface {
+	VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error
+}
+
+type AdminDeleteTrackLyrics204Response struct {
+}
+
+func (response AdminDeleteTrackLyrics204Response) VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminDeleteTrackLyrics401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminDeleteTrackLyrics401JSONResponse) VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteTrackLyrics403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminDeleteTrackLyrics403JSONResponse) VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteTrackLyrics404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminDeleteTrackLyrics404JSONResponse) VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteTrackLyrics500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminDeleteTrackLyrics500JSONResponse) VisitAdminDeleteTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyricsRequestObject struct {
+	TrackId  TrackId  `json:"track_id"`
+	Language Language `json:"language"`
+	Body     *AdminPutTrackLyricsJSONRequestBody
+}
+
+type AdminPutTrackLyricsResponseObject interface {
+	VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error
+}
+
+type AdminPutTrackLyrics200JSONResponse AdminLyricsReply
+
+func (response AdminPutTrackLyrics200JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyrics401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminPutTrackLyrics401JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyrics403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminPutTrackLyrics403JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyrics404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminPutTrackLyrics404JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyrics422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response AdminPutTrackLyrics422JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPutTrackLyrics500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminPutTrackLyrics500JSONResponse) VisitAdminPutTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrackRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+}
+
+type AdminReprocessTrackResponseObject interface {
+	VisitAdminReprocessTrackResponse(w http.ResponseWriter) error
+}
+
+type AdminReprocessTrack202JSONResponse AdminTrackReply
+
+func (response AdminReprocessTrack202JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrack401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response AdminReprocessTrack401JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrack403JSONResponse struct{ ForbiddenErrorJSONResponse }
+
+func (response AdminReprocessTrack403JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrack404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response AdminReprocessTrack404JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrack409JSONResponse struct{ ConflictErrorJSONResponse }
+
+func (response AdminReprocessTrack409JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminReprocessTrack500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response AdminReprocessTrack500JSONResponse) VisitAdminReprocessTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AdminListUsersRequestObject struct {
 	Params AdminListUsersParams
 }
@@ -3280,6 +4273,9 @@ type StrictServerInterface interface {
 	// AdminUpdateAlbum Изменить альбом
 	// (PATCH /admin/v1/albums/{album_id})
 	AdminUpdateAlbum(ctx context.Context, request AdminUpdateAlbumRequestObject) (AdminUpdateAlbumResponseObject, error)
+	// AdminUploadAlbumCover Загрузить обложку
+	// (PUT /admin/v1/albums/{album_id}/cover)
+	AdminUploadAlbumCover(ctx context.Context, request AdminUploadAlbumCoverRequestObject) (AdminUploadAlbumCoverResponseObject, error)
 	// AdminPublishAlbum Опубликовать альбом
 	// (POST /admin/v1/albums/{album_id}/publish)
 	AdminPublishAlbum(ctx context.Context, request AdminPublishAlbumRequestObject) (AdminPublishAlbumResponseObject, error)
@@ -3304,6 +4300,9 @@ type StrictServerInterface interface {
 	// AdminUpdateArtist Изменить артиста
 	// (PATCH /admin/v1/artists/{artist_id})
 	AdminUpdateArtist(ctx context.Context, request AdminUpdateArtistRequestObject) (AdminUpdateArtistResponseObject, error)
+	// AdminUploadArtistAvatar Загрузить аватар артиста
+	// (PUT /admin/v1/artists/{artist_id}/avatar)
+	AdminUploadArtistAvatar(ctx context.Context, request AdminUploadArtistAvatarRequestObject) (AdminUploadArtistAvatarResponseObject, error)
 	// AdminListTracks Список треков
 	// (GET /admin/v1/tracks)
 	AdminListTracks(ctx context.Context, request AdminListTracksRequestObject) (AdminListTracksResponseObject, error)
@@ -3319,6 +4318,21 @@ type StrictServerInterface interface {
 	// AdminUpdateTrack Изменить трек
 	// (PATCH /admin/v1/tracks/{track_id})
 	AdminUpdateTrack(ctx context.Context, request AdminUpdateTrackRequestObject) (AdminUpdateTrackResponseObject, error)
+	// AdminUploadTrackAudio Загрузить аудио
+	// (PUT /admin/v1/tracks/{track_id}/audio)
+	AdminUploadTrackAudio(ctx context.Context, request AdminUploadTrackAudioRequestObject) (AdminUploadTrackAudioResponseObject, error)
+	// AdminListTrackLyrics Тексты трека
+	// (GET /admin/v1/tracks/{track_id}/lyrics)
+	AdminListTrackLyrics(ctx context.Context, request AdminListTrackLyricsRequestObject) (AdminListTrackLyricsResponseObject, error)
+	// AdminDeleteTrackLyrics Удалить текст на языке
+	// (DELETE /admin/v1/tracks/{track_id}/lyrics/{language})
+	AdminDeleteTrackLyrics(ctx context.Context, request AdminDeleteTrackLyricsRequestObject) (AdminDeleteTrackLyricsResponseObject, error)
+	// AdminPutTrackLyrics Сохранить текст на языке
+	// (PUT /admin/v1/tracks/{track_id}/lyrics/{language})
+	AdminPutTrackLyrics(ctx context.Context, request AdminPutTrackLyricsRequestObject) (AdminPutTrackLyricsResponseObject, error)
+	// AdminReprocessTrack Повторить обработку
+	// (POST /admin/v1/tracks/{track_id}/reprocess)
+	AdminReprocessTrack(ctx context.Context, request AdminReprocessTrackRequestObject) (AdminReprocessTrackResponseObject, error)
 	// AdminListUsers Список пользователей
 	// (GET /admin/v1/users)
 	AdminListUsers(ctx context.Context, request AdminListUsersRequestObject) (AdminListUsersResponseObject, error)
@@ -3504,6 +4518,35 @@ func (sh *strictHandler) AdminUpdateAlbum(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminUpdateAlbumResponseObject); ok {
 		if err := validResponse.VisitAdminUpdateAlbumResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminUploadAlbumCover operation middleware
+func (sh *strictHandler) AdminUploadAlbumCover(w http.ResponseWriter, r *http.Request, albumId AlbumId) {
+	var request AdminUploadAlbumCoverRequestObject
+
+	request.AlbumId = albumId
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminUploadAlbumCover(ctx, request.(AdminUploadAlbumCoverRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminUploadAlbumCover")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminUploadAlbumCoverResponseObject); ok {
+		if err := validResponse.VisitAdminUploadAlbumCoverResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3748,6 +4791,35 @@ func (sh *strictHandler) AdminUpdateArtist(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// AdminUploadArtistAvatar operation middleware
+func (sh *strictHandler) AdminUploadArtistAvatar(w http.ResponseWriter, r *http.Request, artistId ArtistId) {
+	var request AdminUploadArtistAvatarRequestObject
+
+	request.ArtistId = artistId
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminUploadArtistAvatar(ctx, request.(AdminUploadArtistAvatarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminUploadArtistAvatar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminUploadArtistAvatarResponseObject); ok {
+		if err := validResponse.VisitAdminUploadArtistAvatarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AdminListTracks operation middleware
 func (sh *strictHandler) AdminListTracks(w http.ResponseWriter, r *http.Request, params AdminListTracksParams) {
 	var request AdminListTracksRequestObject
@@ -3883,6 +4955,148 @@ func (sh *strictHandler) AdminUpdateTrack(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminUpdateTrackResponseObject); ok {
 		if err := validResponse.VisitAdminUpdateTrackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminUploadTrackAudio operation middleware
+func (sh *strictHandler) AdminUploadTrackAudio(w http.ResponseWriter, r *http.Request, trackId TrackId) {
+	var request AdminUploadTrackAudioRequestObject
+
+	request.TrackId = trackId
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminUploadTrackAudio(ctx, request.(AdminUploadTrackAudioRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminUploadTrackAudio")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminUploadTrackAudioResponseObject); ok {
+		if err := validResponse.VisitAdminUploadTrackAudioResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListTrackLyrics operation middleware
+func (sh *strictHandler) AdminListTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId) {
+	var request AdminListTrackLyricsRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminListTrackLyrics(ctx, request.(AdminListTrackLyricsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListTrackLyrics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListTrackLyricsResponseObject); ok {
+		if err := validResponse.VisitAdminListTrackLyricsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminDeleteTrackLyrics operation middleware
+func (sh *strictHandler) AdminDeleteTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, language Language) {
+	var request AdminDeleteTrackLyricsRequestObject
+
+	request.TrackId = trackId
+	request.Language = language
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminDeleteTrackLyrics(ctx, request.(AdminDeleteTrackLyricsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminDeleteTrackLyrics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminDeleteTrackLyricsResponseObject); ok {
+		if err := validResponse.VisitAdminDeleteTrackLyricsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminPutTrackLyrics operation middleware
+func (sh *strictHandler) AdminPutTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, language Language) {
+	var request AdminPutTrackLyricsRequestObject
+
+	request.TrackId = trackId
+	request.Language = language
+
+	var body AdminPutTrackLyricsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminPutTrackLyrics(ctx, request.(AdminPutTrackLyricsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminPutTrackLyrics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminPutTrackLyricsResponseObject); ok {
+		if err := validResponse.VisitAdminPutTrackLyricsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminReprocessTrack operation middleware
+func (sh *strictHandler) AdminReprocessTrack(w http.ResponseWriter, r *http.Request, trackId TrackId) {
+	var request AdminReprocessTrackRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AdminReprocessTrack(ctx, request.(AdminReprocessTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminReprocessTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminReprocessTrackResponseObject); ok {
+		if err := validResponse.VisitAdminReprocessTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

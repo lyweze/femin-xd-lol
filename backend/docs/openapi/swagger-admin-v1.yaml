@@ -34,6 +34,8 @@ tags:
     description: Управление альбомами и публикация
   - name: tracks
     description: Управление треками и загрузка аудио
+  - name: audio
+    description: Загрузка и обработка аудио
   - name: uploads
     description: Загрузка файлов и их обработка, нужно хранилище файлов
   - name: lyrics
@@ -611,7 +613,7 @@ paths:
   /admin/v1/tracks/{track_id}/audio:
     put:
       tags:
-        - uploads
+        - audio
       operationId: AdminUploadTrackAudio
       summary: Загрузить аудио
       description: >-
@@ -654,7 +656,7 @@ paths:
   /admin/v1/tracks/{track_id}/reprocess:
     post:
       tags:
-        - uploads
+        - audio
       operationId: AdminReprocessTrack
       summary: Повторить обработку
       description: Запускает обработку заново по исходнику, например после `failed`
@@ -1444,12 +1446,15 @@ components:
         - text
       properties:
         start_ms:
+          x-go-type: "*int"
           type: integer
           minimum: 0
         end_ms:
+          x-go-type: "*int"
           type: integer
           minimum: 0
         text:
+          x-go-type: "*string"
           type: string
     AdminLyricsLine:
       type: object
@@ -1458,6 +1463,7 @@ components:
         - text
       properties:
         start_ms:
+          x-go-type: "*int"
           type: integer
           minimum: 0
           description: Начало строки от начала трека. У несинхронизированного текста `0`
@@ -1467,6 +1473,7 @@ components:
           nullable: true
           description: Конец строки. `null`, если строка длится до следующей
         text:
+          x-go-type: "*string"
           type: string
         words:
           type: array
@@ -1521,6 +1528,7 @@ components:
         - lines
       properties:
         synced:
+          x-go-type: "*bool"
           type: boolean
         offset_ms:
           type: integer

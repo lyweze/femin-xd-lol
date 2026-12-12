@@ -184,6 +184,7 @@ function AlbumEditorPage() {
 					allArtists={allArtists}
 					tracks={tracks}
 					isPublished={isPublished}
+					isScheduled={publicationStatus.isScheduled}
 					uploadingTrackIds={uploadingTrackIds}
 					onAddTrack={addTrack}
 					onUpdateTrack={updateTrack}

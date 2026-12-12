@@ -74,6 +74,7 @@ function AudioUploader({
 					<button
 						type="button"
 						className="admin-btn admin-btn-ghost admin-btn-sm"
+						disabled={uploadDisabled}
 						onClick={handleReprocess}
 					>
 						Reprocess

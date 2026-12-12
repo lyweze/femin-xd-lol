@@ -1,4 +1,4 @@
-.PHONY: build run test up-test down-test lint up down admin-create gen gen-mocks
+.PHONY: build run worker test up-test down-test lint up down admin-create gen gen-mocks
 
 OAPI_CODEGEN = go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1
 MOCKERY = go run github.com/vektra/mockery/v3@v3.9.0
@@ -10,6 +10,9 @@ TEST_SHOW_LOGS ?= 0
 
 build:
 	go build -o bin/femin ./main.go
+
+worker:
+	set -a && . build/local/.env && set +a && go run ./main.go worker
 
 run:
 	set -a && . build/local/.env && set +a && go run ./main.go serve

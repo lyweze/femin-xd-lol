@@ -9,12 +9,39 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AlbumType.
+const (
+	AlbumTypeAlbum       AlbumType = "album"
+	AlbumTypeCompilation AlbumType = "compilation"
+	AlbumTypeEp          AlbumType = "ep"
+	AlbumTypeSingle      AlbumType = "single"
+)
+
+// Valid indicates whether the value is a known member of the AlbumType enum.
+func (e AlbumType) Valid() bool {
+	switch e {
+	case AlbumTypeAlbum:
+		return true
+	case AlbumTypeCompilation:
+		return true
+	case AlbumTypeEp:
+		return true
+	case AlbumTypeSingle:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for ErrorCode.
 const (
@@ -49,6 +76,24 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for TrackArtistRole.
+const (
+	Feat TrackArtistRole = "feat"
+	Main TrackArtistRole = "main"
+)
+
+// Valid indicates whether the value is a known member of the TrackArtistRole enum.
+func (e TrackArtistRole) Valid() bool {
+	switch e {
+	case Feat:
+		return true
+	case Main:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	UserRoleAdmin UserRole = "admin"
@@ -67,6 +112,51 @@ func (e UserRole) Valid() bool {
 	}
 }
 
+// Album defines model for Album.
+type Album struct {
+	Artists     []ArtistRef         `json:"artists"`
+	Cover       *Image              `json:"cover,omitempty"`
+	Id          openapi_types.UUID  `json:"id"`
+	IsLiked     bool                `json:"is_liked"`
+	ReleaseDate *openapi_types.Date `json:"release_date,omitempty"`
+	Title       string              `json:"title"`
+	TrackCount  int                 `json:"track_count"`
+	Type        AlbumType           `json:"type"`
+}
+
+// AlbumRef defines model for AlbumRef.
+type AlbumRef struct {
+	Cover *Image             `json:"cover,omitempty"`
+	Id    openapi_types.UUID `json:"id"`
+	Title string             `json:"title"`
+}
+
+// AlbumType defines model for AlbumType.
+type AlbumType string
+
+// AlbumsPage defines model for AlbumsPage.
+type AlbumsPage struct {
+	Items []Album `json:"items"`
+
+	// NextCursor Курсор следующей страницы, `null` на последней
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// Artist defines model for Artist.
+type Artist struct {
+	Avatar     *Image             `json:"avatar,omitempty"`
+	Bio        string             `json:"bio"`
+	Id         openapi_types.UUID `json:"id"`
+	IsFollowed bool               `json:"is_followed"`
+	Name       string             `json:"name"`
+}
+
+// ArtistRef defines model for ArtistRef.
+type ArtistRef struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // ErrorCode defines model for ErrorCode.
 type ErrorCode string
 
@@ -78,10 +168,93 @@ type ErrorReply struct {
 	Message *string `json:"message,omitempty"`
 }
 
+// GetAlbum200Reply defines model for GetAlbum200Reply.
+type GetAlbum200Reply struct {
+	Album  Album   `json:"album"`
+	Tracks []Track `json:"tracks"`
+}
+
+// GetArtist200Reply defines model for GetArtist200Reply.
+type GetArtist200Reply struct {
+	Artist Artist `json:"artist"`
+}
+
+// GetTrack200Reply defines model for GetTrack200Reply.
+type GetTrack200Reply struct {
+	Track Track `json:"track"`
+}
+
+// GetTrackLyrics200Reply defines model for GetTrackLyrics200Reply.
+type GetTrackLyrics200Reply struct {
+	Lyrics Lyrics `json:"lyrics"`
+}
+
+// HistoryItem defines model for HistoryItem.
+type HistoryItem struct {
+	PlayedAt time.Time `json:"played_at"`
+	Track    Track     `json:"track"`
+}
+
+// Image defines model for Image.
+type Image struct {
+	// LargeUrl 640 px
+	LargeUrl string `json:"large_url"`
+
+	// MediumUrl 300 px
+	MediumUrl string `json:"medium_url"`
+
+	// SmallUrl 96 px
+	SmallUrl string `json:"small_url"`
+}
+
+// ListHistory200Reply defines model for ListHistory200Reply.
+type ListHistory200Reply struct {
+	Items      []HistoryItem `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Email    openapi_types.Email `json:"email"`
 	Password string              `json:"password"`
+}
+
+// Lyrics defines model for Lyrics.
+type Lyrics struct {
+	Language string       `json:"language"`
+	Lines    []LyricsLine `json:"lines"`
+
+	// OffsetMs Поправка, которую надо прибавить ко всем таймингам
+	OffsetMs int `json:"offset_ms"`
+
+	// Synced Есть ли тайминги. Если нет, текст показывается без подсветки
+	Synced bool `json:"synced"`
+}
+
+// LyricsLine defines model for LyricsLine.
+type LyricsLine struct {
+	// EndMs Конец строки. `null`, если строка длится до следующей
+	EndMs *int `json:"end_ms,omitempty"`
+
+	// StartMs Начало строки от начала трека. У несинхронизированного текста `0`
+	StartMs int    `json:"start_ms"`
+	Text    string `json:"text"`
+
+	// Words Тайминги по словам для караоке, если есть
+	Words *[]LyricsWord `json:"words,omitempty"`
+}
+
+// LyricsWord defines model for LyricsWord.
+type LyricsWord struct {
+	EndMs   int    `json:"end_ms"`
+	StartMs int    `json:"start_ms"`
+	Text    string `json:"text"`
+}
+
+// RecordPlayRequest defines model for RecordPlayRequest.
+type RecordPlayRequest struct {
+	// MsListened Сколько миллисекунд трека реально прослушано
+	MsListened *int `json:"ms_listened"`
 }
 
 // RegisterRequest defines model for RegisterRequest.
@@ -90,6 +263,39 @@ type RegisterRequest struct {
 	Password string              `json:"password"`
 	Username string              `json:"username"`
 }
+
+// Search200Reply defines model for Search200Reply.
+type Search200Reply struct {
+	Albums  []Album  `json:"albums"`
+	Artists []Artist `json:"artists"`
+	Tracks  []Track  `json:"tracks"`
+}
+
+// Track defines model for Track.
+type Track struct {
+	Album      AlbumRef           `json:"album"`
+	Artists    []TrackArtist      `json:"artists"`
+	DiscNo     int                `json:"disc_no"`
+	DurationMs int                `json:"duration_ms"`
+	Explicit   bool               `json:"explicit"`
+	Id         openapi_types.UUID `json:"id"`
+	IsLiked    bool               `json:"is_liked"`
+
+	// LyricsLanguages Языки, на которых есть текст. Пусто, если текста нет
+	LyricsLanguages []string `json:"lyrics_languages"`
+	Title           string   `json:"title"`
+	TrackNo         int      `json:"track_no"`
+}
+
+// TrackArtist defines model for TrackArtist.
+type TrackArtist struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+	Role TrackArtistRole    `json:"role"`
+}
+
+// TrackArtistRole defines model for TrackArtistRole.
+type TrackArtistRole string
 
 // User defines model for User.
 type User struct {
@@ -107,11 +313,29 @@ type UserReply struct {
 // UserRole defines model for UserRole.
 type UserRole string
 
+// AlbumId defines model for AlbumId.
+type AlbumId = openapi_types.UUID
+
+// ArtistId defines model for ArtistId.
+type ArtistId = openapi_types.UUID
+
+// Cursor defines model for Cursor.
+type Cursor = string
+
+// Limit defines model for Limit.
+type Limit = int
+
+// TrackId defines model for TrackId.
+type TrackId = openapi_types.UUID
+
 // ConflictError defines model for ConflictError.
 type ConflictError = ErrorReply
 
 // InternalServerError defines model for InternalServerError.
 type InternalServerError = ErrorReply
+
+// NotFoundError defines model for NotFoundError.
+type NotFoundError = ErrorReply
 
 // TooManyRequestsError defines model for TooManyRequestsError.
 type TooManyRequestsError = ErrorReply
@@ -122,14 +346,77 @@ type UnauthorizedError = ErrorReply
 // ValidationError defines model for ValidationError.
 type ValidationError = ErrorReply
 
+// ListAlbumsParams defines parameters for ListAlbums.
+type ListAlbumsParams struct {
+	// Limit Максимальное количество записей на странице
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Значение `next_cursor` из предыдущей страницы
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListArtistAlbumsParams defines parameters for ListArtistAlbums.
+type ListArtistAlbumsParams struct {
+	// Limit Максимальное количество записей на странице
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Значение `next_cursor` из предыдущей страницы
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListHistoryParams defines parameters for ListHistory.
+type ListHistoryParams struct {
+	// Limit Максимальное количество записей на странице
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Значение `next_cursor` из предыдущей страницы
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// SearchParams defines parameters for Search.
+type SearchParams struct {
+	// Q Поисковая строка
+	Q string `form:"q" json:"q"`
+
+	// Limit Максимум результатов в каждой группе
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTrackLyricsParams defines parameters for GetTrackLyrics.
+type GetTrackLyricsParams struct {
+	// Language Код языка, например `ru`
+	Language *string `form:"language,omitempty" json:"language,omitempty"`
+}
+
+// StreamTrackParams defines parameters for StreamTrack.
+type StreamTrackParams struct {
+	// Range Запрашиваемый диапазон байт
+	Range *string `json:"Range,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
 
+// RecordPlayJSONRequestBody defines body for RecordPlay for application/json ContentType.
+type RecordPlayJSONRequestBody = RecordPlayRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAlbums Новые релизы
+	// (GET /api/v1/albums)
+	ListAlbums(w http.ResponseWriter, r *http.Request, params ListAlbumsParams)
+	// GetAlbum Получить альбом с треками
+	// (GET /api/v1/albums/{album_id})
+	GetAlbum(w http.ResponseWriter, r *http.Request, albumId AlbumId)
+	// GetArtist Получить артиста
+	// (GET /api/v1/artists/{artist_id})
+	GetArtist(w http.ResponseWriter, r *http.Request, artistId ArtistId)
+	// ListArtistAlbums Альбомы артиста
+	// (GET /api/v1/artists/{artist_id}/albums)
+	ListArtistAlbums(w http.ResponseWriter, r *http.Request, artistId ArtistId, params ListArtistAlbumsParams)
 	// Login Войти
 	// (POST /api/v1/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -145,6 +432,24 @@ type ServerInterface interface {
 	// GetMe Текущий пользователь
 	// (GET /api/v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListHistory История прослушиваний
+	// (GET /api/v1/me/history)
+	ListHistory(w http.ResponseWriter, r *http.Request, params ListHistoryParams)
+	// Search Поиск по каталогу
+	// (GET /api/v1/search)
+	Search(w http.ResponseWriter, r *http.Request, params SearchParams)
+	// GetTrack Получить трек
+	// (GET /api/v1/tracks/{track_id})
+	GetTrack(w http.ResponseWriter, r *http.Request, trackId TrackId)
+	// GetTrackLyrics Получить текст песни
+	// (GET /api/v1/tracks/{track_id}/lyrics)
+	GetTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, params GetTrackLyricsParams)
+	// RecordPlay Записать прослушивание
+	// (POST /api/v1/tracks/{track_id}/plays)
+	RecordPlay(w http.ResponseWriter, r *http.Request, trackId TrackId)
+	// StreamTrack Слушать трек
+	// (GET /api/v1/tracks/{track_id}/stream)
+	StreamTrack(w http.ResponseWriter, r *http.Request, trackId TrackId, params StreamTrackParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -155,6 +460,159 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAlbums operation middleware
+func (siw *ServerInterfaceWrapper) ListAlbums(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAlbumsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAlbums(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAlbum operation middleware
+func (siw *ServerInterfaceWrapper) GetAlbum(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "album_id" -------------
+	var albumId AlbumId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "album_id", r.PathValue("album_id"), &albumId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "album_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAlbum(w, r, albumId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtist operation middleware
+func (siw *ServerInterfaceWrapper) GetArtist(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artist_id" -------------
+	var artistId ArtistId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artist_id", r.PathValue("artist_id"), &artistId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artist_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtist(w, r, artistId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtistAlbums operation middleware
+func (siw *ServerInterfaceWrapper) ListArtistAlbums(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artist_id" -------------
+	var artistId ArtistId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artist_id", r.PathValue("artist_id"), &artistId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artist_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListArtistAlbumsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtistAlbums(w, r, artistId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +675,242 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListHistoryParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHistory(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Search operation middleware
+func (siw *ServerInterfaceWrapper) Search(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Search(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrack operation middleware
+func (siw *ServerInterfaceWrapper) GetTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrack(w, r, trackId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrackLyrics operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackLyrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrackLyricsParams
+
+	// ------------- Optional query parameter "language" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "language", r.URL.Query(), &params.Language, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "language"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "language", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackLyrics(w, r, trackId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordPlay operation middleware
+func (siw *ServerInterfaceWrapper) RecordPlay(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordPlay(w, r, trackId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StreamTrack operation middleware
+func (siw *ServerInterfaceWrapper) StreamTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "track_id" -------------
+	var trackId TrackId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "track_id", r.PathValue("track_id"), &trackId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "track_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamTrackParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StreamTrack(w, r, trackId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -351,6 +1045,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/logout", wrapper.Logout)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/logout-all", wrapper.LogoutAll)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/search", wrapper.Search)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/artists/{artist_id}", wrapper.GetArtist)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/artists/{artist_id}/albums", wrapper.ListArtistAlbums)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/albums", wrapper.ListAlbums)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/albums/{album_id}", wrapper.GetAlbum)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tracks/{track_id}", wrapper.GetTrack)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tracks/{track_id}/stream", wrapper.StreamTrack)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/tracks/{track_id}/lyrics", wrapper.GetTrackLyrics)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/tracks/{track_id}/plays", wrapper.RecordPlay)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/me/history", wrapper.ListHistory)
 
 	return m
 }
@@ -359,11 +1063,292 @@ type ConflictErrorJSONResponse ErrorReply
 
 type InternalServerErrorJSONResponse ErrorReply
 
+type NotFoundErrorJSONResponse ErrorReply
+
 type TooManyRequestsErrorJSONResponse ErrorReply
 
 type UnauthorizedErrorJSONResponse ErrorReply
 
 type ValidationErrorJSONResponse ErrorReply
+
+type ListAlbumsRequestObject struct {
+	Params ListAlbumsParams
+}
+
+type ListAlbumsResponseObject interface {
+	VisitListAlbumsResponse(w http.ResponseWriter) error
+}
+
+type ListAlbums200JSONResponse AlbumsPage
+
+func (response ListAlbums200JSONResponse) VisitListAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAlbums401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response ListAlbums401JSONResponse) VisitListAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAlbums422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response ListAlbums422JSONResponse) VisitListAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAlbums500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response ListAlbums500JSONResponse) VisitListAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAlbumRequestObject struct {
+	AlbumId AlbumId `json:"album_id"`
+}
+
+type GetAlbumResponseObject interface {
+	VisitGetAlbumResponse(w http.ResponseWriter) error
+}
+
+type GetAlbum200JSONResponse GetAlbum200Reply
+
+func (response GetAlbum200JSONResponse) VisitGetAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAlbum401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response GetAlbum401JSONResponse) VisitGetAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAlbum404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response GetAlbum404JSONResponse) VisitGetAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAlbum500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response GetAlbum500JSONResponse) VisitGetAlbumResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtistRequestObject struct {
+	ArtistId ArtistId `json:"artist_id"`
+}
+
+type GetArtistResponseObject interface {
+	VisitGetArtistResponse(w http.ResponseWriter) error
+}
+
+type GetArtist200JSONResponse GetArtist200Reply
+
+func (response GetArtist200JSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response GetArtist401JSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response GetArtist404JSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response GetArtist500JSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistAlbumsRequestObject struct {
+	ArtistId ArtistId `json:"artist_id"`
+	Params   ListArtistAlbumsParams
+}
+
+type ListArtistAlbumsResponseObject interface {
+	VisitListArtistAlbumsResponse(w http.ResponseWriter) error
+}
+
+type ListArtistAlbums200JSONResponse AlbumsPage
+
+func (response ListArtistAlbums200JSONResponse) VisitListArtistAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistAlbums401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response ListArtistAlbums401JSONResponse) VisitListArtistAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistAlbums404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response ListArtistAlbums404JSONResponse) VisitListArtistAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistAlbums422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response ListArtistAlbums422JSONResponse) VisitListArtistAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistAlbums500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response ListArtistAlbums500JSONResponse) VisitListArtistAlbumsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
@@ -706,8 +1691,487 @@ func (response GetMe500JSONResponse) VisitGetMeResponse(w http.ResponseWriter) e
 	return err
 }
 
+type ListHistoryRequestObject struct {
+	Params ListHistoryParams
+}
+
+type ListHistoryResponseObject interface {
+	VisitListHistoryResponse(w http.ResponseWriter) error
+}
+
+type ListHistory200JSONResponse ListHistory200Reply
+
+func (response ListHistory200JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response ListHistory401JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response ListHistory422JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response ListHistory500JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchRequestObject struct {
+	Params SearchParams
+}
+
+type SearchResponseObject interface {
+	VisitSearchResponse(w http.ResponseWriter) error
+}
+
+type Search200JSONResponse Search200Reply
+
+func (response Search200JSONResponse) VisitSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Search401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response Search401JSONResponse) VisitSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Search422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response Search422JSONResponse) VisitSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Search500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response Search500JSONResponse) VisitSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+}
+
+type GetTrackResponseObject interface {
+	VisitGetTrackResponse(w http.ResponseWriter) error
+}
+
+type GetTrack200JSONResponse GetTrack200Reply
+
+func (response GetTrack200JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response GetTrack401JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response GetTrack404JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response GetTrack500JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackLyricsRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+	Params  GetTrackLyricsParams
+}
+
+type GetTrackLyricsResponseObject interface {
+	VisitGetTrackLyricsResponse(w http.ResponseWriter) error
+}
+
+type GetTrackLyrics200JSONResponse GetTrackLyrics200Reply
+
+func (response GetTrackLyrics200JSONResponse) VisitGetTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackLyrics401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response GetTrackLyrics401JSONResponse) VisitGetTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackLyrics404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response GetTrackLyrics404JSONResponse) VisitGetTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackLyrics500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response GetTrackLyrics500JSONResponse) VisitGetTrackLyricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPlayRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+	Body    *RecordPlayJSONRequestBody
+}
+
+type RecordPlayResponseObject interface {
+	VisitRecordPlayResponse(w http.ResponseWriter) error
+}
+
+type RecordPlay204Response struct {
+}
+
+func (response RecordPlay204Response) VisitRecordPlayResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RecordPlay401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response RecordPlay401JSONResponse) VisitRecordPlayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPlay404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response RecordPlay404JSONResponse) VisitRecordPlayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPlay422JSONResponse struct{ ValidationErrorJSONResponse }
+
+func (response RecordPlay422JSONResponse) VisitRecordPlayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordPlay500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response RecordPlay500JSONResponse) VisitRecordPlayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamTrackRequestObject struct {
+	TrackId TrackId `json:"track_id"`
+	Params  StreamTrackParams
+}
+
+type StreamTrackResponseObject interface {
+	VisitStreamTrackResponse(w http.ResponseWriter) error
+}
+
+type StreamTrack200AudioResponse struct {
+	Body          io.Reader
+	ContentType   string
+	ContentLength int64
+}
+
+func (response StreamTrack200AudioResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type StreamTrack206ResponseHeaders struct {
+	ContentRange *string
+}
+
+type StreamTrack206AudioResponse struct {
+	Body          io.Reader
+	Headers       StreamTrack206ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response StreamTrack206AudioResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentRange != nil {
+		w.Header().Set("Content-Range", fmt.Sprint(*response.Headers.ContentRange))
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type StreamTrack302ResponseHeaders struct {
+	Location *string
+}
+
+type StreamTrack302Response struct {
+	Headers StreamTrack302ResponseHeaders
+}
+
+func (response StreamTrack302Response) VisitStreamTrackResponse(w http.ResponseWriter) error {
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
+	w.WriteHeader(302)
+	return nil
+}
+
+type StreamTrack401JSONResponse struct{ UnauthorizedErrorJSONResponse }
+
+func (response StreamTrack401JSONResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamTrack404JSONResponse struct{ NotFoundErrorJSONResponse }
+
+func (response StreamTrack404JSONResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamTrack416Response struct {
+}
+
+func (response StreamTrack416Response) VisitStreamTrackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(416)
+	return nil
+}
+
+type StreamTrack500JSONResponse struct {
+	InternalServerErrorJSONResponse
+}
+
+func (response StreamTrack500JSONResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAlbums Новые релизы
+	// (GET /api/v1/albums)
+	ListAlbums(ctx context.Context, request ListAlbumsRequestObject) (ListAlbumsResponseObject, error)
+	// GetAlbum Получить альбом с треками
+	// (GET /api/v1/albums/{album_id})
+	GetAlbum(ctx context.Context, request GetAlbumRequestObject) (GetAlbumResponseObject, error)
+	// GetArtist Получить артиста
+	// (GET /api/v1/artists/{artist_id})
+	GetArtist(ctx context.Context, request GetArtistRequestObject) (GetArtistResponseObject, error)
+	// ListArtistAlbums Альбомы артиста
+	// (GET /api/v1/artists/{artist_id}/albums)
+	ListArtistAlbums(ctx context.Context, request ListArtistAlbumsRequestObject) (ListArtistAlbumsResponseObject, error)
 	// Login Войти
 	// (POST /api/v1/auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -723,6 +2187,24 @@ type StrictServerInterface interface {
 	// GetMe Текущий пользователь
 	// (GET /api/v1/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListHistory История прослушиваний
+	// (GET /api/v1/me/history)
+	ListHistory(ctx context.Context, request ListHistoryRequestObject) (ListHistoryResponseObject, error)
+	// Search Поиск по каталогу
+	// (GET /api/v1/search)
+	Search(ctx context.Context, request SearchRequestObject) (SearchResponseObject, error)
+	// GetTrack Получить трек
+	// (GET /api/v1/tracks/{track_id})
+	GetTrack(ctx context.Context, request GetTrackRequestObject) (GetTrackResponseObject, error)
+	// GetTrackLyrics Получить текст песни
+	// (GET /api/v1/tracks/{track_id}/lyrics)
+	GetTrackLyrics(ctx context.Context, request GetTrackLyricsRequestObject) (GetTrackLyricsResponseObject, error)
+	// RecordPlay Записать прослушивание
+	// (POST /api/v1/tracks/{track_id}/plays)
+	RecordPlay(ctx context.Context, request RecordPlayRequestObject) (RecordPlayResponseObject, error)
+	// StreamTrack Слушать трек
+	// (GET /api/v1/tracks/{track_id}/stream)
+	StreamTrack(ctx context.Context, request StreamTrackRequestObject) (StreamTrackResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -762,6 +2244,111 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAlbums operation middleware
+func (sh *strictHandler) ListAlbums(w http.ResponseWriter, r *http.Request, params ListAlbumsParams) {
+	var request ListAlbumsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAlbums(ctx, request.(ListAlbumsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAlbums")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAlbumsResponseObject); ok {
+		if err := validResponse.VisitListAlbumsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAlbum operation middleware
+func (sh *strictHandler) GetAlbum(w http.ResponseWriter, r *http.Request, albumId AlbumId) {
+	var request GetAlbumRequestObject
+
+	request.AlbumId = albumId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAlbum(ctx, request.(GetAlbumRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAlbum")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAlbumResponseObject); ok {
+		if err := validResponse.VisitGetAlbumResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetArtist operation middleware
+func (sh *strictHandler) GetArtist(w http.ResponseWriter, r *http.Request, artistId ArtistId) {
+	var request GetArtistRequestObject
+
+	request.ArtistId = artistId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetArtist(ctx, request.(GetArtistRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetArtist")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetArtistResponseObject); ok {
+		if err := validResponse.VisitGetArtistResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListArtistAlbums operation middleware
+func (sh *strictHandler) ListArtistAlbums(w http.ResponseWriter, r *http.Request, artistId ArtistId, params ListArtistAlbumsParams) {
+	var request ListArtistAlbumsRequestObject
+
+	request.ArtistId = artistId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListArtistAlbums(ctx, request.(ListArtistAlbumsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArtistAlbums")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArtistAlbumsResponseObject); ok {
+		if err := validResponse.VisitListArtistAlbumsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // Login operation middleware
@@ -891,6 +2478,171 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListHistory operation middleware
+func (sh *strictHandler) ListHistory(w http.ResponseWriter, r *http.Request, params ListHistoryParams) {
+	var request ListHistoryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListHistory(ctx, request.(ListHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHistoryResponseObject); ok {
+		if err := validResponse.VisitListHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// Search operation middleware
+func (sh *strictHandler) Search(w http.ResponseWriter, r *http.Request, params SearchParams) {
+	var request SearchRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.Search(ctx, request.(SearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "Search")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchResponseObject); ok {
+		if err := validResponse.VisitSearchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrack operation middleware
+func (sh *strictHandler) GetTrack(w http.ResponseWriter, r *http.Request, trackId TrackId) {
+	var request GetTrackRequestObject
+
+	request.TrackId = trackId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTrack(ctx, request.(GetTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackResponseObject); ok {
+		if err := validResponse.VisitGetTrackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackLyrics operation middleware
+func (sh *strictHandler) GetTrackLyrics(w http.ResponseWriter, r *http.Request, trackId TrackId, params GetTrackLyricsParams) {
+	var request GetTrackLyricsRequestObject
+
+	request.TrackId = trackId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTrackLyrics(ctx, request.(GetTrackLyricsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackLyrics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackLyricsResponseObject); ok {
+		if err := validResponse.VisitGetTrackLyricsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordPlay operation middleware
+func (sh *strictHandler) RecordPlay(w http.ResponseWriter, r *http.Request, trackId TrackId) {
+	var request RecordPlayRequestObject
+
+	request.TrackId = trackId
+
+	var body RecordPlayJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordPlay(ctx, request.(RecordPlayRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordPlay")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordPlayResponseObject); ok {
+		if err := validResponse.VisitRecordPlayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StreamTrack operation middleware
+func (sh *strictHandler) StreamTrack(w http.ResponseWriter, r *http.Request, trackId TrackId, params StreamTrackParams) {
+	var request StreamTrackRequestObject
+
+	request.TrackId = trackId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StreamTrack(ctx, request.(StreamTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StreamTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StreamTrackResponseObject); ok {
+		if err := validResponse.VisitStreamTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

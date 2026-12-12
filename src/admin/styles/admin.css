@@ -935,3 +935,5 @@
 		max-width: 100%;
 	}
 }
+
+.admin-track-preview { width: 100%; height: 36px; margin-top: 8px; }

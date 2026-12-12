@@ -10,4 +10,7 @@ output-options:
     - artists
     - albums
     - tracks
+    - audio
+    - uploads
+    - lyrics
 output: gen/serveradminhttp/serveradminhttp.gen.go

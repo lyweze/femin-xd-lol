@@ -12,11 +12,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-var (
-	_ g.StrictServerInterface = (*AuthHttpHandlers)(nil)
-
-	errNoSession = errors.New("no session in context")
-)
+var errNoSession = errors.New("no session in context")
 
 type AuthHttpHandlers struct {
 	usecases     *usecases.AuthUsecases

@@ -10,6 +10,9 @@ import (
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/auth/middleware"
 	catalog_admin_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/admin_handlers"
 	example_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/example/http_handlers"
+	library_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/library/http_handlers"
+	lyrics_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/lyrics/http_handlers"
+	playback_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/playback/http_handlers"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/users/admin_handlers"
 	"go.uber.org/zap"
 )
@@ -24,10 +27,14 @@ const (
 // Публичный API собирается из пакетов по мере их готовности: новый пакет
 // встраивается сюда и его тег добавляется в docs/openapi/codegen/public.yaml.
 type publicHandlers struct {
+	*library_handlers.LibraryHandlers
+	*lyrics_handlers.LyricsHandlers
+	*playback_handlers.PlaybackHandlers
 	*auth_handlers.AuthHttpHandlers
 }
 
 type adminHandlers struct {
+	*lyrics_handlers.LyricsHandlers
 	*admin_handlers.AdminHandlers
 	*catalog_admin_handlers.AdminCatalogHandlers
 }
@@ -69,13 +76,15 @@ type handlersFacade struct {
 func (h *handlersFacade) routes() http.Handler {
 	mux := http.NewServeMux()
 
+	mux.Handle("GET /api/v1/images/{key}/{size}", h.middleware.RequireSession(neverPublic)(http.HandlerFunc(h.admin.AdminCatalogHandlers.ServeImage)))
+
 	mux.HandleFunc("POST /api/v1/items", h.example.CreateItem)
 	mux.HandleFunc("GET /api/v1/items/{id}", h.example.GetItem)
 
 	// В сгенерированном коде последний middleware внешний: порядок выполнения
 	// обратный списку, поэтому сессия проверяется первой.
 	serverhttp.HandlerWithOptions(
-		serverhttp.NewStrictHandlerWithOptions(h.public, nil, serverhttp.StrictHTTPServerOptions{
+		serverhttp.NewStrictHandlerWithOptions(h.public, []serverhttp.StrictMiddlewareFunc{playback_handlers.WithStreamRequest}, serverhttp.StrictHTTPServerOptions{
 			RequestErrorHandlerFunc:  h.requestError,
 			ResponseErrorHandlerFunc: h.responseError,
 		}),
@@ -109,7 +118,16 @@ func (h *handlersFacade) routes() http.Handler {
 }
 
 func limitBody(next http.Handler) http.Handler {
-	return http.MaxBytesHandler(next, maxRequestBodyBytes)
+	limited := http.MaxBytesHandler(next, maxRequestBodyBytes)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Pattern {
+		case "PUT /admin/v1/tracks/{track_id}/audio", "PUT /admin/v1/artists/{artist_id}/avatar", "PUT /admin/v1/albums/{album_id}/cover":
+			// Для загрузок лимит зависит от типа файла и проверяется при чтении тела.
+			next.ServeHTTP(w, r)
+			return
+		}
+		limited.ServeHTTP(w, r)
+	})
 }
 
 func (h *handlersFacade) requestError(w http.ResponseWriter, _ *http.Request, err error) {

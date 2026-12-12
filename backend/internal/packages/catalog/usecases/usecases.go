@@ -18,6 +18,9 @@ type UUIDProvider interface {
 }
 
 type Repo interface {
+	QueueAudio(ctx context.Context, cmd dto.QueueAudioCommand) ([]string, error)
+	ClaimAudio(ctx context.Context, now, expired time.Time) (*dto.AudioJob, error)
+	FinishAudio(ctx context.Context, cmd dto.FinishAudioCommand) (bool, error)
 	ListArtists(ctx context.Context, q dto.ListArtistsQuery) (dto.ListArtistsResult, error)
 	GetArtist(ctx context.Context, q dto.GetArtistQuery) (dto.GetArtistResult, error)
 	GetArtists(ctx context.Context, q dto.GetArtistsQuery) (dto.GetArtistsResult, error)
@@ -43,12 +46,16 @@ type Repo interface {
 }
 
 type CatalogUsecases struct {
+	images       ImageStorage
+	audio        AudioStorage
 	repoHandler  interfaces.RepoHandler[Repo]
 	timeProvider TimeProvider
 	uuidProvider UUIDProvider
 }
 
 type NewArgs struct {
+	Images       ImageStorage
+	Audio        AudioStorage
 	RepoHandler  interfaces.RepoHandler[Repo]
 	TimeProvider TimeProvider
 	UUIDProvider UUIDProvider
@@ -56,6 +63,8 @@ type NewArgs struct {
 
 func New(args *NewArgs) *CatalogUsecases {
 	return &CatalogUsecases{
+		images:       args.Images,
+		audio:        args.Audio,
 		repoHandler:  args.RepoHandler,
 		timeProvider: args.TimeProvider,
 		uuidProvider: args.UUIDProvider,

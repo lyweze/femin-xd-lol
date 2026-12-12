@@ -16,6 +16,9 @@ import (
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/auth"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/example"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/library"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/lyrics"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/playback"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/users"
 	"github.com/lyweze/femin-xd-lol/backend/internal/valkey"
 	"github.com/samber/do"
@@ -39,6 +42,10 @@ func provideServe(container *do.Injector) {
 	users.Provide(container)
 	auth.Provide(container)
 	catalog.Provide(container)
+	library.Provide(container)
+	lyrics.Provide(container)
+	playback.Provide(container)
+
 	example.Provide(container)
 	httpserver.Provide(container)
 	debugserver.Provide(container)

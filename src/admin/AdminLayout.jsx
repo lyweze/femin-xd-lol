@@ -20,7 +20,7 @@ const ADMIN_NAV = [
 ];
 
 function AdminLayout() {
-	const { user, openAccountModal } = useAuth();
+	const { user, openAccountModal, logout } = useAuth();
 
 	return (
 		<div className="admin-shell">
@@ -47,9 +47,9 @@ function AdminLayout() {
 					<button
 						type="button"
 						className="admin-user-chip is-interactive"
-						onClick={openAccountModal}
-						title="Change account name"
-						aria-label="Edit account name"
+						onClick={IS_MOCK_ADMIN_MODE ? openAccountModal : logout}
+						title={IS_MOCK_ADMIN_MODE ? "Change account name" : "Выйти из студии"}
+						aria-label={IS_MOCK_ADMIN_MODE ? "Edit account name" : "Выйти из студии"}
 					>
 						<div className="admin-user-chip-copy">
 							<span className="admin-user-name">{user?.username || "User"}</span>
@@ -57,7 +57,7 @@ function AdminLayout() {
 								ROLE: {user?.role?.toUpperCase() || "ADMIN"}
 							</span>
 						</div>
-						<EditIcon size={12} />
+						{IS_MOCK_ADMIN_MODE ? <EditIcon size={12} /> : <span>Выйти</span>}
 					</button>
 					<Link to="/" className="admin-btn admin-btn-ghost admin-back-btn">
 						← Back to Player

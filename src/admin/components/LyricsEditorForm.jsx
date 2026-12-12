@@ -266,7 +266,7 @@ function LyricsEditorForm({
 					type="button"
 					className="admin-btn admin-btn-ghost admin-btn-sm"
 					onClick={handleDownloadLrc}
-					title="Скачать файл lyrics.lrc (можно положить в public/temp/<папка_трека>/lyrics.lrc)"
+					title="Скачать файл lyrics.lrc"
 				>
 					Download .lrc
 				</button>

@@ -52,6 +52,10 @@ type AuthLimitsConfig struct {
 }
 
 type Config struct {
+	ImageDir        string        `envconfig:"IMAGE_DIR" default:"data/images"`
+	ImageMaxBytes   int64         `envconfig:"IMAGE_MAX_BYTES" default:"16777216"`
+	AudioDir        string        `envconfig:"AUDIO_DIR" default:"data/audio"`
+	AudioMaxBytes   int64         `envconfig:"AUDIO_MAX_BYTES" default:"536870912"`
 	Environment     string        `envconfig:"ENVIRONMENT" default:"local"`
 	Debug           bool          `envconfig:"DEBUG"`
 	ServiceName     string        `envconfig:"SERVICE_NAME" default:"femin"`

@@ -7,4 +7,6 @@ generate:
 output-options:
   include-tags:
     - auth
+    - catalog
+    - playback
 output: gen/serverhttp/serverhttp.gen.go

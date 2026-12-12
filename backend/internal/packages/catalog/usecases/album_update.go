@@ -71,6 +71,7 @@ func (u *CatalogUsecases) UpdateAlbum(ctx context.Context, in UpdateAlbumIn) (Up
 		}
 
 		result, err := repo.UpdateAlbum(ctx, dto.UpdateAlbumCommand{
+			CoverKey:    nil,
 			ID:          in.ID,
 			Title:       in.Title,
 			Type:        in.Type,
