@@ -4,6 +4,7 @@
 // ============================================================================
 import { useState } from "react";
 import { formatDuration } from "../../utils/format.js";
+import { API_ORIGIN, IS_MOCK_ADMIN_MODE } from "../../api/adminApi.js";
 import AudioUploader from "./AudioUploader.jsx";
 
 function AlbumTracklistCard({
@@ -11,6 +12,7 @@ function AlbumTracklistCard({
 	allArtists,
 	tracks,
 	isPublished,
+	isScheduled,
 	uploadingTrackIds,
 	onAddTrack,
 	onUpdateTrack,
@@ -254,6 +256,15 @@ function AlbumTracklistCard({
 								onUpload={onUploadTrackAudio}
 								onReprocess={onReprocessTrack}
 							/>
+							{!IS_MOCK_ADMIN_MODE && isPublished && !isScheduled && track.status === "ready" && (
+								<audio
+									className="admin-track-preview"
+									aria-label={`Прослушать ${track.title}`}
+									controls
+									preload="none"
+									src={`${API_ORIGIN}/api/v1/tracks/${track.id}/stream`}
+								/>
+							)}
 						</div>
 					))}
 

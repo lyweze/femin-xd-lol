@@ -2,7 +2,10 @@ package catalog
 
 import (
 	"github.com/lyweze/femin-xd-lol/backend/internal/db"
+	"github.com/lyweze/femin-xd-lol/backend/internal/di"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/admin_handlers"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/audio"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/images"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/repo"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/usecases"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/common/repositories"
@@ -23,7 +26,10 @@ func Provide(i *do.Injector) {
 	})
 
 	do.Provide(i, func(i *do.Injector) (*usecases.CatalogUsecases, error) {
+		cfg := di.InvokeConfig(i)
 		return usecases.New(&usecases.NewArgs{
+			Images:       images.Storage{Dir: cfg.ImageDir, MaxBytes: cfg.ImageMaxBytes},
+			Audio:        audio.Storage{Dir: cfg.AudioDir, MaxBytes: cfg.AudioMaxBytes},
 			TimeProvider: time_provider.NewTimeProvider(),
 			UUIDProvider: uuid_provider.NewUUIDProvider(),
 			RepoHandler: repositories.NewRepoHandler(

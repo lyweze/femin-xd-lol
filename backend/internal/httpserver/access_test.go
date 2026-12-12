@@ -16,7 +16,20 @@ type testRoute struct {
 }
 
 func protectedRoutes() []testRoute {
+	id := uuid.NewString()
+	track := "/api/v1/tracks/" + id
 	return append([]testRoute{
+		{http.MethodGet, "/api/v1/images/" + id + "/96"},
+		{http.MethodGet, "/api/v1/search?q=music"},
+		{http.MethodGet, "/api/v1/artists/" + id},
+		{http.MethodGet, "/api/v1/artists/" + id + "/albums"},
+		{http.MethodGet, "/api/v1/albums"},
+		{http.MethodGet, "/api/v1/albums/" + id},
+		{http.MethodGet, track},
+		{http.MethodGet, track + "/stream"},
+		{http.MethodGet, track + "/lyrics"},
+		{http.MethodPost, track + "/plays"},
+		{http.MethodGet, "/api/v1/me/history"},
 		{http.MethodPost, logoutPath},
 		{http.MethodPost, logoutAllPath},
 		{http.MethodGet, mePath},
@@ -36,12 +49,14 @@ func adminRoutes() []testRoute {
 		{http.MethodGet, adminArtists + "/" + id},
 		{http.MethodPatch, adminArtists + "/" + id},
 		{http.MethodDelete, adminArtists + "/" + id},
+		{http.MethodPut, adminArtists + "/" + id + "/avatar"},
 
 		{http.MethodGet, adminAlbums},
 		{http.MethodPost, adminAlbums},
 		{http.MethodGet, adminAlbums + "/" + id},
 		{http.MethodPatch, adminAlbums + "/" + id},
 		{http.MethodDelete, adminAlbums + "/" + id},
+		{http.MethodPut, adminAlbums + "/" + id + "/cover"},
 		{http.MethodPut, adminAlbums + "/" + id + "/track-order"},
 		{http.MethodPost, adminAlbums + "/" + id + "/publish"},
 		{http.MethodPost, adminAlbums + "/" + id + "/unpublish"},
@@ -51,6 +66,11 @@ func adminRoutes() []testRoute {
 		{http.MethodGet, adminTracks + "/" + id},
 		{http.MethodPatch, adminTracks + "/" + id},
 		{http.MethodDelete, adminTracks + "/" + id},
+		{http.MethodGet, adminTracks + "/" + id + "/lyrics"},
+		{http.MethodPut, adminTracks + "/" + id + "/lyrics/ru"},
+		{http.MethodDelete, adminTracks + "/" + id + "/lyrics/ru"},
+		{http.MethodPut, adminTracks + "/" + id + "/audio"},
+		{http.MethodPost, adminTracks + "/" + id + "/reprocess"},
 	}
 }
 

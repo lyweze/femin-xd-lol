@@ -1299,6 +1299,7 @@ components:
         - ms_listened
       properties:
         ms_listened:
+          x-go-type: "*int"
           type: integer
           minimum: 0
           description: Сколько миллисекунд трека реально прослушано

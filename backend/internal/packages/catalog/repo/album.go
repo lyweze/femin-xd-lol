@@ -265,6 +265,10 @@ func (r *PgxRepo) UpdateAlbum(ctx context.Context, cmd dto.UpdateAlbumCommand) (
 		assignments = append(assignments, query.Assign(entities.AlbumReleaseDateCol, *cmd.ReleaseDate))
 	}
 
+	if cmd.CoverKey != nil {
+		assignments = append(assignments, query.Assign(entities.AlbumCoverKeyCol, *cmd.CoverKey))
+	}
+
 	query.Set(assignments...)
 	query.Where(query.Equal(entities.AlbumIDCol, cmd.ID), query.IsNull(entities.AlbumDeletedAtCol))
 

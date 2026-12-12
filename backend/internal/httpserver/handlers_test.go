@@ -27,6 +27,8 @@ import (
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/auth/sessions"
 	auth_usecases "github.com/lyweze/femin-xd-lol/backend/internal/packages/auth/usecases"
 	catalog_admin_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/admin_handlers"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/audio"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/images"
 	catalog_repo "github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/repo"
 	catalog_usecases "github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/usecases"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/common/repositories"
@@ -35,6 +37,9 @@ import (
 	example_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/example/http_handlers"
 	example_repo "github.com/lyweze/femin-xd-lol/backend/internal/packages/example/repo"
 	example_usecases "github.com/lyweze/femin-xd-lol/backend/internal/packages/example/usecases"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/library"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/lyrics"
+	"github.com/lyweze/femin-xd-lol/backend/internal/packages/playback"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/users/admin_handlers"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/users/models"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/users/password_hasher"
@@ -131,7 +136,7 @@ func (s *HttpHandlersTestSuite) SetupSubTest() {
 func (s *HttpHandlersTestSuite) reset() {
 	r := s.Require()
 
-	_, err := s.pool.Exec(context.Background(), "TRUNCATE users, items, artists, albums, tracks CASCADE")
+	_, err := s.pool.Exec(context.Background(), "TRUNCATE users, items, artists, albums, tracks, jobs CASCADE")
 	r.NoError(err)
 	r.NoError(s.valkey.Do(context.Background(), s.valkey.B().Flushall().Build()).Error())
 }
@@ -231,24 +236,35 @@ func (s *HttpHandlersTestSuite) newAPI(opts ...handlerOption) *testAPI {
 		Limits: o.limits,
 	})
 
+	dir := s.T().TempDir()
+	imageDir := s.T().TempDir()
+	catalog := catalog_usecases.New(&catalog_usecases.NewArgs{
+		Images:       images.Storage{Dir: imageDir, MaxBytes: testImageMaxBytes},
+		Audio:        audio.Storage{Dir: dir, MaxBytes: testAudioMaxBytes},
+		TimeProvider: time_provider.NewTimeProvider(),
+		UUIDProvider: uuid_provider.NewUUIDProvider(),
+		RepoHandler: repositories.NewRepoHandler(s.pool, s.pool, func(dbtx repositories.DBTX) catalog_usecases.Repo {
+			return catalog_repo.NewPgxRepo(dbtx)
+		}),
+	})
+	lyricsHandlers := lyrics.NewHandlers(s.pool, s.pool)
 	facade := &handlersFacade{
-		public: publicHandlers{AuthHttpHandlers: auth_handlers.New(&auth_handlers.NewArgs{
-			Usecases:     authUsecases,
-			SessionTTL:   sessionTTL,
-			CookieSecure: o.cookieSecure,
-		})},
+		public: publicHandlers{
+			LibraryHandlers:  library.NewHandlers(s.pool),
+			LyricsHandlers:   lyricsHandlers,
+			PlaybackHandlers: playback.NewHandlers(s.pool, s.pool, dir),
+			AuthHttpHandlers: auth_handlers.New(&auth_handlers.NewArgs{
+				Usecases:     authUsecases,
+				SessionTTL:   sessionTTL,
+				CookieSecure: o.cookieSecure,
+			})},
 		admin: adminHandlers{
+			LyricsHandlers: lyricsHandlers,
 			AdminHandlers: admin_handlers.New(&admin_handlers.NewArgs{
 				Usecases: users,
 			}),
 			AdminCatalogHandlers: catalog_admin_handlers.New(&catalog_admin_handlers.NewArgs{
-				Usecases: catalog_usecases.New(&catalog_usecases.NewArgs{
-					TimeProvider: time_provider.NewTimeProvider(),
-					UUIDProvider: uuid_provider.NewUUIDProvider(),
-					RepoHandler: repositories.NewRepoHandler(s.pool, s.pool, func(dbtx repositories.DBTX) catalog_usecases.Repo {
-						return catalog_repo.NewPgxRepo(dbtx)
-					}),
-				}),
+				Usecases: catalog,
 			}),
 		},
 		example: example_handlers.New(&example_handlers.NewArgs{
@@ -269,7 +285,7 @@ func (s *HttpHandlersTestSuite) newAPI(opts ...handlerOption) *testAPI {
 		clientIPHeader: o.clientIPHeader,
 	}
 
-	return &testAPI{handler: facade.routes(), s: s}
+	return &testAPI{imageDir: imageDir, catalog: catalog, audioDir: dir, handler: facade.routes(), s: s}
 }
 
 type testUser struct {
@@ -333,8 +349,11 @@ func (s *HttpHandlersTestSuite) valkeyTTL(key string) time.Duration {
 
 // testAPI отправляет запросы прямо в роутер, поэтому проверяется и middleware.
 type testAPI struct {
-	handler http.Handler
-	s       *HttpHandlersTestSuite
+	imageDir string
+	catalog  *catalog_usecases.CatalogUsecases
+	audioDir string
+	handler  http.Handler
+	s        *HttpHandlersTestSuite
 }
 
 // testClient браузер с cookie: сессия держится между запросами.
@@ -359,6 +378,7 @@ func (a *testAPI) login(user testUser) *testClient {
 }
 
 type testResponse struct {
+	header  http.Header
 	status  int
 	body    []byte
 	cookies []*http.Cookie
@@ -431,7 +451,7 @@ func (c *testClient) do(method, path string, body any) testResponse {
 	res := w.Result()
 	defer func() { _ = res.Body.Close() }()
 
-	out := testResponse{status: res.StatusCode, body: w.Body.Bytes(), cookies: res.Cookies()}
+	out := testResponse{header: res.Header, status: res.StatusCode, body: w.Body.Bytes(), cookies: res.Cookies()}
 
 	if cookie := out.sessionCookie(); cookie != nil {
 		c.session = lo.Ternary(cookie.MaxAge < 0, "", cookie.Value)

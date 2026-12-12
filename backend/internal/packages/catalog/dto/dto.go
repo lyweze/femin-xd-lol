@@ -66,6 +66,7 @@ type CreateArtistResult struct {
 }
 
 type UpdateArtistCommand struct {
+	AvatarKey *string
 	ID        uuid.UUID
 	Name      *string
 	Bio       *string
@@ -126,6 +127,7 @@ type CreateAlbumResult struct {
 }
 
 type UpdateAlbumCommand struct {
+	CoverKey    *string
 	ID          uuid.UUID
 	Title       *string
 	Type        *models.AlbumType

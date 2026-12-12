@@ -1,14 +1,15 @@
 // ============================================================================
 // Клиент Femin. Admin API v1.0 (/admin/v1/*)
-// До подключения бэкенда работает OpenAPI-мок (`VITE_USE_MOCK_ADMIN !== "false"`).
-// Для переключения на реальный сервер достаточно задать VITE_USE_MOCK_ADMIN=false.
+// Локальная разработка использует Go API. Статическая демоверсия сохраняет моки.
 // ============================================================================
 
-const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN ?? "";
+export const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN ?? "";
 const BASE_URL = `${API_ORIGIN}/admin/v1`;
 
 /** Флаг активности встроенного OpenAPI-мока вместо реального HTTP-сервера */
-export const IS_MOCK_ADMIN_MODE = import.meta.env?.VITE_USE_MOCK_ADMIN !== "false";
+export const IS_MOCK_ADMIN_MODE = (import.meta.env?.VITE_USE_MOCK_ADMIN ?? (import.meta.env?.DEV ? "false" : "true")) === "true";
+
+export const SESSION_INVALID = "femin:admin-session-invalid";
 
 const FALLBACK_MIME_BY_EXT = {
 	jpg: "image/jpeg",
@@ -21,8 +22,16 @@ const FALLBACK_MIME_BY_EXT = {
 	m4a: "audio/mp4",
 };
 
-function resolveBinaryContentType(file) {
-	if (file?.type) return file.type;
+async function resolveBinaryContentType(file) {
+	// Браузер определяет MIME по расширению. В том числе у обложек из public/temp
+	// за .jpeg могут скрываться WebP и PNG. Читаем только сигнатуру.
+	const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+	const signature = String.fromCharCode(...header);
+	if (signature.startsWith("RIFF") && signature.slice(8) === "WEBP") return "image/webp";
+	if (signature.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+	if (signature.startsWith("\xff\xd8\xff")) return "image/jpeg";
+
+	if (file?.type && file.type !== "application/octet-stream") return file.type;
 	const ext = String(file?.name || "").split(".").pop()?.toLowerCase() || "";
 	return FALLBACK_MIME_BY_EXT[ext] || "application/octet-stream";
 }
@@ -55,17 +64,19 @@ function buildQuery(params = {}) {
  * Универсальный HTTP-транспорт для `/admin/v1/*` с поддержкой JSON и бинарных `Blob`/`File` загрузок.
  * Отправляет cookie-сессию через `credentials: "include"`.
  */
-async function request(path, { method = "GET", body, headers = {} } = {}) {
+async function request(path, { method = "GET", body, headers = {}, session = false, signal } = {}) {
 	const isBinary = body instanceof Blob || body instanceof File;
 	const requestHeaders = { ...headers };
 
 	if (isBinary) {
-		requestHeaders["Content-Type"] = resolveBinaryContentType(body);
+		requestHeaders["Content-Type"] = await resolveBinaryContentType(body);
 	} else if (body !== undefined) {
 		requestHeaders["Content-Type"] = "application/json";
 	}
 
-	const response = await fetch(`${BASE_URL}${path}`, {
+	const base = session ? `${API_ORIGIN}/api/v1` : BASE_URL;
+	const response = await fetch(`${base}${path}`, {
+		signal,
 		method,
 		credentials: "include",
 		headers: requestHeaders,
@@ -81,6 +92,9 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
 	}
 
 	if (!response.ok) {
+		if (!session && [401, 403].includes(response.status)) {
+			window.dispatchEvent(new Event(SESSION_INVALID));
+		}
 		const data = await response.json().catch(() => ({}));
 		throw new AdminApiError(response.status, data.code, data.message);
 	}
@@ -95,6 +109,12 @@ async function request(path, { method = "GET", body, headers = {} } = {}) {
 		);
 	}
 }
+
+export const sessionApi = {
+	me: (signal) => request("/me", { session: true, signal }),
+	login: (body) => request("/auth/login", { session: true, method: "POST", body }),
+	logout: () => request("/auth/logout", { session: true, method: "POST" }),
+};
 
 const liveAdminApi = {
 	// --- Артисты ---

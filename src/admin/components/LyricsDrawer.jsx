@@ -5,6 +5,7 @@
 import { useRef, useState } from "react";
 import { useEscapeKey } from "../../hooks/useEscapeKey.js";
 import { useTrackLyrics } from "../hooks/useTrackLyrics.js";
+import { IS_MOCK_ADMIN_MODE } from "../../api/adminApi.js";
 import LyricsEditorForm from "./LyricsEditorForm.jsx";
 
 function LyricsDrawer({ track, onClose, onSaved }) {
@@ -87,8 +88,9 @@ function LyricsDrawer({ track, onClose, onSaved }) {
 				</div>
 
 				<p className="admin-text-sub" style={{ margin: 0 }}>
-					Тексты временно сохраняются локально в браузере (сразу видны в плеере)
-					или подхватываются из файла <code>public/temp/&lt;трек&gt;/lyrics.lrc</code>.
+					{IS_MOCK_ADMIN_MODE
+						? "В деморежиме тексты сохраняются в браузере."
+						: "Тексты сохраняются на сервере. Для каждого языка можно добавить свою версию."}
 				</p>
 
 				<div className="admin-chip-group">

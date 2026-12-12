@@ -10,7 +10,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM migrate/migrate:v4.18.3 AS migrator
 
-FROM gcr.io/distroless/static-debian12 AS release
+FROM debian:bookworm-slim AS release
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
 
 COPY --from=migrator /usr/local/bin/migrate /bin/migrate
 COPY build/app/migrations /migrations

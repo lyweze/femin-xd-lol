@@ -1,0 +1,73 @@
+name: femin-studio
+
+x-backend: &backend
+  image: femin-studio-backend:local
+  environment:
+    FEMIN_DB_MASTER_DSN: postgres://femin:femin@postgres:5432/femin?sslmode=disable
+    FEMIN_DB_REPLICA_DSN: postgres://femin:femin@postgres:5432/femin?sslmode=disable
+    FEMIN_VALKEY_ADDRESS: valkey:6379
+    FEMIN_SESSION_COOKIE_SECURE: "false"
+    FEMIN_AUDIO_DIR: /data/audio
+    FEMIN_IMAGE_DIR: /data/images
+  volumes:
+    - media:/data
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    valkey:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: femin
+      POSTGRES_USER: femin
+      POSTGRES_PASSWORD: femin
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U femin -d femin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:8
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend/build/app/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://femin:femin@postgres:5432/femin?sslmode=disable", "up"]
+
+  api:
+    <<: *backend
+    build:
+      context: ./backend
+      dockerfile: build/app/Dockerfile
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    command: ["/app/femin", "worker"]
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    depends_on: [api, worker]
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8080}:80"
+
+volumes:
+  database:
+  media:

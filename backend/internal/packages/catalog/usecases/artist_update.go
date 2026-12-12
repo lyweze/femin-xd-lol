@@ -43,6 +43,7 @@ func (u *CatalogUsecases) UpdateArtist(ctx context.Context, in UpdateArtistIn) (
 	// may return:
 	// - [ErrArtistNotFound] if no artist with such ID exists
 	result, err := u.repoHandler.GetRepoRW().UpdateArtist(ctx, dto.UpdateArtistCommand{
+		AvatarKey: nil,
 		ID:        in.ID,
 		Name:      in.Name,
 		Bio:       in.Bio,

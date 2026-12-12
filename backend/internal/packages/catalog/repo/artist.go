@@ -147,6 +147,10 @@ func (r *PgxRepo) UpdateArtist(ctx context.Context, cmd dto.UpdateArtistCommand)
 		assignments = append(assignments, query.Assign(entities.ArtistBioCol, *cmd.Bio))
 	}
 
+	if cmd.AvatarKey != nil {
+		assignments = append(assignments, query.Assign(entities.ArtistAvatarKeyCol, *cmd.AvatarKey))
+	}
+
 	query.Set(assignments...)
 	query.Where(query.Equal(entities.ArtistIDCol, cmd.ID), query.IsNull(entities.ArtistDeletedAtCol))
 	query.SQL("RETURNING " + strings.Join(entities.ArtistCols, ", "))

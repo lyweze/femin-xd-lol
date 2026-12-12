@@ -7,9 +7,13 @@ import (
 
 type Presenter struct{}
 
-// image пока всегда nil: ссылки на картинки появятся вместе с хранилищем файлов.
-func (p *Presenter) image(_ *string) *view_models.Image {
-	return nil
+// ImageURLs формирует одинаковые ссылки для админки и плеера.
+func ImageURLs(key *string) *view_models.Image {
+	if key == nil || *key == "" {
+		return nil
+	}
+	prefix := "/api/v1/images/" + *key + "/"
+	return &view_models.Image{SmallURL: prefix + "96", MediumURL: prefix + "300", LargeURL: prefix + "640"}
 }
 
 func (p *Presenter) Artist(artist *models.Artist) view_models.Artist {
@@ -17,7 +21,7 @@ func (p *Presenter) Artist(artist *models.Artist) view_models.Artist {
 		ID:        artist.ID(),
 		Name:      artist.Name(),
 		Bio:       artist.Bio(),
-		Avatar:    p.image(artist.AvatarKey()),
+		Avatar:    ImageURLs(artist.AvatarKey()),
 		CreatedAt: artist.CreatedAt(),
 		UpdatedAt: artist.UpdatedAt(),
 	}
@@ -34,7 +38,7 @@ func (p *Presenter) Album(album *models.Album) view_models.Album {
 		Title:       album.Title(),
 		Type:        string(album.Type()),
 		ReleaseDate: album.ReleaseDate(),
-		Cover:       p.image(album.CoverKey()),
+		Cover:       ImageURLs(album.CoverKey()),
 		Artists:     artists,
 		TrackCount:  album.TrackCount(),
 		PublishedAt: album.PublishedAt(),
