@@ -1,0 +1,13 @@
+# Теги подключаются по мере реализации: StrictServerInterface требует все методы тега.
+package: serveradminhttp
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+output-options:
+  include-tags:
+    - users
+    - artists
+    - albums
+    - tracks
+output: gen/serveradminhttp/serveradminhttp.gen.go
