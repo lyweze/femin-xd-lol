@@ -23,7 +23,8 @@ func (r *PgxRepo) insertAudio(ctx context.Context, id uuid.UUID, kind models.Tra
 }
 
 func (r *PgxRepo) QueueAudio(ctx context.Context, cmd dto.QueueAudioCommand) ([]string, error) {
-	rows, err := r.db.Query(ctx, `DELETE FROM track_files WHERE track_id=$1 AND (kind='stream' OR $2) RETURNING object_key`, cmd.TrackID, cmd.Source != nil)
+	rows, err := r.db.Query(ctx, `
+DELETE FROM track_files WHERE track_id=$1 AND (kind='stream' OR $2) RETURNING object_key`, cmd.TrackID, cmd.Source != nil)
 	if err != nil {
 		return nil, fmt.Errorf("replace track files: %w", err)
 	}
@@ -45,7 +46,8 @@ func (r *PgxRepo) QueueAudio(ctx context.Context, cmd dto.QueueAudioCommand) ([]
 	if tag.RowsAffected() == 0 {
 		return nil, errors.Join(usecases.ErrAudioConflict, errors.New("track has no source"))
 	}
-	_, err = r.db.Exec(ctx, `UPDATE tracks SET status='processing',processing_error=NULL,duration_ms=NULL,updated_at=$2 WHERE id=$1`, cmd.TrackID, cmd.Now)
+	_, err = r.db.Exec(ctx, `
+UPDATE tracks SET status='processing',processing_error=NULL,duration_ms=NULL,updated_at=$2 WHERE id=$1`, cmd.TrackID, cmd.Now)
 	if err != nil {
 		return nil, fmt.Errorf("start processing: %w", err)
 	}

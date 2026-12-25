@@ -26,7 +26,11 @@ func Decode(cursor string) (time.Time, uuid.UUID, bool) {
 		return time.Time{}, uuid.Nil, false
 	}
 
-	at := time.UnixMicro(int64(binary.BigEndian.Uint64(buf))).UTC()
+	var micros int64
+	if _, err := binary.Decode(buf, binary.BigEndian, &micros); err != nil {
+		return time.Time{}, uuid.Nil, false
+	}
+	at := time.UnixMicro(micros).UTC()
 	id := uuid.UUID(buf[8:])
 	if at.Year() < 1 || at.Year() > 9999 || id == uuid.Nil {
 		return time.Time{}, uuid.Nil, false

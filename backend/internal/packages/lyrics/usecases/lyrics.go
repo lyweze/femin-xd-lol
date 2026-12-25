@@ -46,14 +46,15 @@ type PutIn struct {
 }
 
 func (in PutIn) Validate() error {
+	const minLanguageLen, maxLanguageLen, maxSourceLen = 2, 8, 255
 	if err := validation.ValidateStruct(&in,
 		validation.Field(&in.TrackID, ozzoext.NotNilUUID),
-		validation.Field(&in.Language, validation.Required, validation.RuneLength(2, 8)),
+		validation.Field(&in.Language, validation.Required, validation.RuneLength(minLanguageLen, maxLanguageLen)),
 		validation.Field(&in.OffsetMs, validation.Min(math.MinInt32), validation.Max(math.MaxInt32)),
 		validation.Field(&in.Lines, validation.Required),
-		validation.Field(&in.Source, validation.RuneLength(0, 255)),
+		validation.Field(&in.Source, validation.RuneLength(0, maxSourceLen)),
 	); err != nil {
-		return err
+		return fmt.Errorf("validate lyrics: %w", err)
 	}
 
 	if strings.TrimSpace(in.Language) != in.Language || strings.ContainsRune(in.Language, 0) || strings.ContainsRune(in.Source, 0) {

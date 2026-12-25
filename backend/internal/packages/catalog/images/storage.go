@@ -19,7 +19,12 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const maxPixels = 25_000_000
+const (
+	fileMode    = 0o600
+	maxPixels   = 25_000_000
+	dirMode     = 0o700
+	jpegQuality = 90
+)
 
 type Storage struct {
 	Dir      string
@@ -49,15 +54,21 @@ func (s Storage) Save(id uuid.UUID, body io.Reader, format string) error {
 		return usecases.ErrImageFormat
 	}
 
-	if err := os.MkdirAll(s.Dir, 0700); err != nil {
+	if err := os.MkdirAll(s.Dir, dirMode); err != nil {
 		return fmt.Errorf("create images root: %w", err)
 	}
 	dir := filepath.Join(s.Dir, id.String())
-	if err := os.Mkdir(dir, 0700); err != nil {
+	if err := os.Mkdir(dir, dirMode); err != nil {
 		return fmt.Errorf("create image directory: %w", err)
 	}
-	for _, size := range []int{96, 300, 640} {
-		if err := writeVariant(filepath.Join(dir, strconv.Itoa(size)+".jpg"), src, size); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		s.Remove(id)
+		return fmt.Errorf("open image directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	for _, size := range []int{usecases.ImageSmall, usecases.ImageMedium, usecases.ImageLarge} {
+		if err := writeVariant(root, src, size); err != nil {
 			s.Remove(id)
 			return fmt.Errorf("save variant %d: %w", size, err)
 		}
@@ -65,19 +76,20 @@ func (s Storage) Save(id uuid.UUID, body io.Reader, format string) error {
 	return nil
 }
 
-func writeVariant(path string, src image.Image, size int) error {
+func writeVariant(root *os.Root, src image.Image, size int) error {
 	bounds := src.Bounds()
 	side := min(bounds.Dx(), bounds.Dy())
-	start := bounds.Min.Add(image.Pt((bounds.Dx()-side)/2, (bounds.Dy()-side)/2))
+	const halves = 2
+	start := bounds.Min.Add(image.Pt((bounds.Dx()-side)/halves, (bounds.Dy()-side)/halves))
 	square := image.Rect(0, 0, side, side).Add(start)
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, square, draw.Over, nil)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := root.OpenFile(strconv.Itoa(size)+".jpg", os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		return fmt.Errorf("create variant: %w", err)
 	}
-	return errors.Join(jpeg.Encode(file, dst, &jpeg.Options{Quality: 90}), file.Close())
+	return errors.Join(jpeg.Encode(file, dst, &jpeg.Options{Quality: jpegQuality}), file.Close())
 }
 
 func (s Storage) Read(id uuid.UUID, size int) ([]byte, error) {

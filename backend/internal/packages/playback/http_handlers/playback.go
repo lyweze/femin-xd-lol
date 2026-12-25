@@ -45,7 +45,7 @@ func WithStreamRequest(next g.StrictHandlerFunc, operation string) g.StrictHandl
 }
 
 func (s *streamResponse) VisitStreamTrackResponse(w http.ResponseWriter) error {
-	defer s.file.Close()
+	defer func() { _ = s.file.Close() }()
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, s.request, "track.mp3", time.Time{}, s.file)

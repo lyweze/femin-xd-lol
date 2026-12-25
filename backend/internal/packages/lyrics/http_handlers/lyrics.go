@@ -73,7 +73,9 @@ func adminLyrics(item dto.Lyrics) a.AdminLyrics {
 	return out
 }
 
-func (h *LyricsHandlers) AdminPutTrackLyrics(ctx context.Context, req a.AdminPutTrackLyricsRequestObject) (a.AdminPutTrackLyricsResponseObject, error) {
+func (h *LyricsHandlers) AdminPutTrackLyrics(
+	ctx context.Context, req a.AdminPutTrackLyricsRequestObject,
+) (a.AdminPutTrackLyricsResponseObject, error) {
 	in, err := putIn(req)
 	var item dto.Lyrics
 	if err == nil {
@@ -94,7 +96,9 @@ func (h *LyricsHandlers) AdminPutTrackLyrics(ctx context.Context, req a.AdminPut
 	return a.AdminPutTrackLyrics200JSONResponse{Lyrics: adminLyrics(item)}, nil
 }
 
-func (h *LyricsHandlers) AdminListTrackLyrics(ctx context.Context, req a.AdminListTrackLyricsRequestObject) (a.AdminListTrackLyricsResponseObject, error) {
+func (h *LyricsHandlers) AdminListTrackLyrics(
+	ctx context.Context, req a.AdminListTrackLyricsRequestObject,
+) (a.AdminListTrackLyricsResponseObject, error) {
 	items, err := h.usecases.List(ctx, req.TrackId)
 	if errors.Is(err, usecases.ErrNotFound) {
 		return a.AdminListTrackLyrics404JSONResponse{NotFoundErrorJSONResponse: a.NotFoundErrorJSONResponse{Code: a.NOTFOUND}}, nil
@@ -111,7 +115,9 @@ func (h *LyricsHandlers) AdminListTrackLyrics(ctx context.Context, req a.AdminLi
 	return a.AdminListTrackLyrics200JSONResponse{Items: out}, nil
 }
 
-func (h *LyricsHandlers) AdminDeleteTrackLyrics(ctx context.Context, req a.AdminDeleteTrackLyricsRequestObject) (a.AdminDeleteTrackLyricsResponseObject, error) {
+func (h *LyricsHandlers) AdminDeleteTrackLyrics(
+	ctx context.Context, req a.AdminDeleteTrackLyricsRequestObject,
+) (a.AdminDeleteTrackLyricsResponseObject, error) {
 	err := h.usecases.Delete(ctx, req.TrackId, req.Language)
 	if errors.Is(err, usecases.ErrNotFound) {
 		return a.AdminDeleteTrackLyrics404JSONResponse{NotFoundErrorJSONResponse: a.NotFoundErrorJSONResponse{Code: a.NOTFOUND}}, nil

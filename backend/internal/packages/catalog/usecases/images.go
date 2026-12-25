@@ -10,6 +10,12 @@ import (
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/dto"
 )
 
+const (
+	ImageSmall  = 96
+	ImageMedium = 300
+	ImageLarge  = 640
+)
+
 var (
 	ErrImageFormat   = errors.New("unsupported image format")
 	ErrImageSize     = errors.New("image too large")
@@ -103,7 +109,7 @@ func (u *CatalogUsecases) replaceImage(ctx context.Context, in UploadImageIn, up
 
 func (u *CatalogUsecases) GetImage(id uuid.UUID, size int) ([]byte, error) {
 	switch size {
-	case 96, 300, 640:
+	case ImageSmall, ImageMedium, ImageLarge:
 		return u.images.Read(id, size)
 	default:
 		return nil, ErrImageNotFound

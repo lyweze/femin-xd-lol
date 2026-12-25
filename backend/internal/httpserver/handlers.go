@@ -76,15 +76,16 @@ type handlersFacade struct {
 func (h *handlersFacade) routes() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.Handle("GET /api/v1/images/{key}/{size}", h.middleware.RequireSession(neverPublic)(http.HandlerFunc(h.admin.AdminCatalogHandlers.ServeImage)))
+	mux.Handle("GET /api/v1/images/{key}/{size}", h.middleware.RequireSession(neverPublic)(http.HandlerFunc(h.admin.ServeImage)))
 
 	mux.HandleFunc("POST /api/v1/items", h.example.CreateItem)
 	mux.HandleFunc("GET /api/v1/items/{id}", h.example.GetItem)
 
 	// В сгенерированном коде последний middleware внешний: порядок выполнения
 	// обратный списку, поэтому сессия проверяется первой.
+	publicMiddleware := []serverhttp.StrictMiddlewareFunc{playback_handlers.WithStreamRequest}
 	serverhttp.HandlerWithOptions(
-		serverhttp.NewStrictHandlerWithOptions(h.public, []serverhttp.StrictMiddlewareFunc{playback_handlers.WithStreamRequest}, serverhttp.StrictHTTPServerOptions{
+		serverhttp.NewStrictHandlerWithOptions(h.public, publicMiddleware, serverhttp.StrictHTTPServerOptions{
 			RequestErrorHandlerFunc:  h.requestError,
 			ResponseErrorHandlerFunc: h.responseError,
 		}),

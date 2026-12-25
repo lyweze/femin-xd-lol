@@ -1,6 +1,8 @@
 package usecases
 
 import (
+	"strconv"
+
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/models"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/view_models"
 )
@@ -13,7 +15,11 @@ func ImageURLs(key *string) *view_models.Image {
 		return nil
 	}
 	prefix := "/api/v1/images/" + *key + "/"
-	return &view_models.Image{SmallURL: prefix + "96", MediumURL: prefix + "300", LargeURL: prefix + "640"}
+	return &view_models.Image{
+		SmallURL:  prefix + strconv.Itoa(ImageSmall),
+		MediumURL: prefix + strconv.Itoa(ImageMedium),
+		LargeURL:  prefix + strconv.Itoa(ImageLarge),
+	}
 }
 
 func (p *Presenter) Artist(artist *models.Artist) view_models.Artist {

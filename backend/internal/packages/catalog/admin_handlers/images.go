@@ -26,7 +26,9 @@ func imageFormat(contentType string) string {
 	return format
 }
 
-func (h *AdminCatalogHandlers) AdminUploadAlbumCover(ctx context.Context, req g.AdminUploadAlbumCoverRequestObject) (g.AdminUploadAlbumCoverResponseObject, error) {
+func (h *AdminCatalogHandlers) AdminUploadAlbumCover(
+	ctx context.Context, req g.AdminUploadAlbumCoverRequestObject,
+) (g.AdminUploadAlbumCoverResponseObject, error) {
 	out, err := h.usecases.UploadAlbumCover(ctx, usecases.UploadImageIn{ID: req.AlbumId, Body: req.Body, Format: imageFormat(req.ContentType)})
 	switch {
 	case errors.Is(err, usecases.ErrAlbumNotFound):
@@ -34,14 +36,18 @@ func (h *AdminCatalogHandlers) AdminUploadAlbumCover(ctx context.Context, req g.
 	case errors.Is(err, usecases.ErrImageSize):
 		return g.AdminUploadAlbumCover413JSONResponse{PayloadTooLargeErrorJSONResponse: g.PayloadTooLargeErrorJSONResponse{Code: g.PAYLOADTOOLARGE}}, nil
 	case errors.Is(err, usecases.ErrImageFormat):
-		return g.AdminUploadAlbumCover415JSONResponse{UnsupportedMediaTypeErrorJSONResponse: g.UnsupportedMediaTypeErrorJSONResponse{Code: g.UNSUPPORTEDMEDIATYPE}}, nil
+		return g.AdminUploadAlbumCover415JSONResponse{
+			UnsupportedMediaTypeErrorJSONResponse: g.UnsupportedMediaTypeErrorJSONResponse{Code: g.UNSUPPORTEDMEDIATYPE},
+		}, nil
 	case err != nil:
 		return nil, fmt.Errorf("upload cover: %w", err)
 	}
 	return g.AdminUploadAlbumCover200JSONResponse{Album: albumToHttp(out.Album)}, nil
 }
 
-func (h *AdminCatalogHandlers) AdminUploadArtistAvatar(ctx context.Context, req g.AdminUploadArtistAvatarRequestObject) (g.AdminUploadArtistAvatarResponseObject, error) {
+func (h *AdminCatalogHandlers) AdminUploadArtistAvatar(
+	ctx context.Context, req g.AdminUploadArtistAvatarRequestObject,
+) (g.AdminUploadArtistAvatarResponseObject, error) {
 	out, err := h.usecases.UploadArtistAvatar(ctx, usecases.UploadImageIn{ID: req.ArtistId, Body: req.Body, Format: imageFormat(req.ContentType)})
 	switch {
 	case errors.Is(err, usecases.ErrArtistNotFound):
@@ -49,7 +55,9 @@ func (h *AdminCatalogHandlers) AdminUploadArtistAvatar(ctx context.Context, req 
 	case errors.Is(err, usecases.ErrImageSize):
 		return g.AdminUploadArtistAvatar413JSONResponse{PayloadTooLargeErrorJSONResponse: g.PayloadTooLargeErrorJSONResponse{Code: g.PAYLOADTOOLARGE}}, nil
 	case errors.Is(err, usecases.ErrImageFormat):
-		return g.AdminUploadArtistAvatar415JSONResponse{UnsupportedMediaTypeErrorJSONResponse: g.UnsupportedMediaTypeErrorJSONResponse{Code: g.UNSUPPORTEDMEDIATYPE}}, nil
+		return g.AdminUploadArtistAvatar415JSONResponse{
+			UnsupportedMediaTypeErrorJSONResponse: g.UnsupportedMediaTypeErrorJSONResponse{Code: g.UNSUPPORTEDMEDIATYPE},
+		}, nil
 	case err != nil:
 		return nil, fmt.Errorf("upload avatar: %w", err)
 	}
@@ -81,6 +89,6 @@ func (h *AdminCatalogHandlers) ServeImage(w http.ResponseWriter, r *http.Request
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
+		_, _ = w.Write(data) // #nosec G705 -- выдаём перекодированный JPEG с фиксированным MIME и nosniff.
 	}
 }

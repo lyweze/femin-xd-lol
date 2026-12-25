@@ -18,13 +18,20 @@ import (
 	"go.uber.org/zap"
 )
 
+const (
+	fileMode        = 0o600
+	headerSize      = 12
+	dirMode         = 0o700
+	microsPerMillis = 1000
+)
+
 type Storage struct {
 	Dir      string
 	MaxBytes int64
 }
 
 func format(header []byte) string {
-	if len(header) < 12 {
+	if len(header) < headerSize {
 		return ""
 	}
 	switch {
@@ -34,7 +41,8 @@ func format(header []byte) string {
 		return "wav"
 	case string(header[4:8]) == "ftyp" && string(header[8:12]) == "M4A ":
 		return "m4a"
-	case string(header[:3]) == "ID3" || (header[0] == 0xff && header[1]&0xe6 == 0xe2 && header[1]&0x18 != 8 && header[2]&0xf0 != 0xf0 && header[2]&12 != 12):
+	case string(header[:3]) == "ID3" ||
+		(header[0] == 0xff && header[1]&0xe6 == 0xe2 && header[1]&0x18 != 8 && header[2]&0xf0 != 0xf0 && header[2]&12 != 12):
 		return "mp3"
 	}
 	return ""
@@ -42,7 +50,7 @@ func format(header []byte) string {
 
 func (s Storage) Save(id uuid.UUID, body io.Reader) (dto.AudioFile, error) {
 	reader := bufio.NewReader(io.LimitReader(body, s.MaxBytes+1))
-	header, err := reader.Peek(12)
+	header, err := reader.Peek(headerSize)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return dto.AudioFile{}, fmt.Errorf("read header: %w", err)
 	}
@@ -50,11 +58,16 @@ func (s Storage) Save(id uuid.UUID, body io.Reader) (dto.AudioFile, error) {
 	if ext == "" {
 		return dto.AudioFile{}, usecases.ErrAudioFormat
 	}
-	if err := os.MkdirAll(s.Dir, 0700); err != nil {
+	if err := os.MkdirAll(s.Dir, dirMode); err != nil {
 		return dto.AudioFile{}, fmt.Errorf("create audio directory: %w", err)
 	}
 	key := id.String() + "." + ext
-	file, err := os.OpenFile(filepath.Join(s.Dir, key), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	root, err := os.OpenRoot(s.Dir)
+	if err != nil {
+		return dto.AudioFile{}, fmt.Errorf("open audio directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	file, err := root.OpenFile(key, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		return dto.AudioFile{}, fmt.Errorf("create source: %w", err)
 	}
@@ -80,17 +93,22 @@ func (s Storage) Remove(key string) {
 }
 
 func (s Storage) Encode(ctx context.Context, id uuid.UUID, source string) (dto.AudioFile, int, error) {
-	if !filepath.IsLocal(source) {
+	if !filepath.IsLocal(source) || filepath.Base(source) != source {
 		return dto.AudioFile{}, 0, errors.New("invalid source key")
 	}
 	demuxer := strings.TrimPrefix(filepath.Ext(source), ".")
-	if demuxer == "m4a" {
+	switch demuxer {
+	case "m4a":
 		demuxer = "mov"
+	case "wav", "flac", "mp3":
+	default:
+		return dto.AudioFile{}, 0, errors.New("invalid source format")
 	}
 	key := id.String() + ".mp3"
 	path := filepath.Join(s.Dir, key)
 	const bitrate = 192
 	// Принудительный демультиплексор исключает автоматическое открытие плейлистов.
+	// #nosec G204 -- фиксированный FFmpeg без shell, формат из разрешённого списка, локальные имена файлов.
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-n", "-v", "error", "-xerror", "-progress", "pipe:1",
 		"-protocol_whitelist", "file", "-f", demuxer, "-i", filepath.Join(s.Dir, source),
 		"-map", "0:a:0", "-map_metadata", "-1", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", strconv.Itoa(bitrate)+"k", path)
@@ -104,7 +122,7 @@ func (s Storage) Encode(ctx context.Context, id uuid.UUID, source string) (dto.A
 		if value, ok := strings.CutPrefix(line, "out_time_us="); ok {
 			us, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 			if err == nil {
-				duration = int(us / 1000)
+				duration = int(us / microsPerMillis)
 			}
 		}
 	}
