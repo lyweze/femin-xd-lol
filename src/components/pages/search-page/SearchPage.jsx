@@ -1,9 +1,10 @@
 // ============================================================================
 // Страница поиска по каталогу (`SearchPage`)
-// Использует useDeferredValue, чтобы ввод текста не тормозил на больших списках.
+// В Live-режиме обращается к `GET /api/v1/search` и дополняет локальными плейлистами/треками.
 // ============================================================================
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useLiveResource } from "../../../hooks/useLiveResource.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { useHorizontalScroll } from "../../../hooks/useHorizontalScroll.js";
 import { useMediaQuery } from "../../../hooks/useMediaQuery.js";
@@ -16,9 +17,10 @@ import { SearchIcon } from "../../shared/icons/Icons.jsx";
 import "./SearchPage.css";
 
 const MAX_QUICK_FILTERS = 4;
+const EMPTY_SEARCH_RESULTS = { artists: [], tracks: [], albums: [], playlists: [] };
 
-/** Собирает быстрые фильтры из реального каталога (артисты, альбомы, треки) */
-function buildQuickFilters(catalogTracks) {
+/** Собирает быстрые фильтры из загруженного каталога (артисты, альбомы, треки) */
+function buildQuickFilters(catalogTracks, serverAlbums) {
 	const seen = new Set();
 	const items = [];
 	const push = (label) => {
@@ -29,11 +31,11 @@ function buildQuickFilters(catalogTracks) {
 		items.push({ label: clean, query: clean });
 	};
 
-	for (const album of musicApi.getAlbums()) {
+	for (const album of musicApi.getAlbums(serverAlbums)) {
 		if (items.length >= MAX_QUICK_FILTERS) break;
 		push(album.title);
 	}
-	for (const artist of musicApi.getArtists(catalogTracks)) {
+	for (const artist of musicApi.getArtists(catalogTracks, serverAlbums)) {
 		if (items.length >= MAX_QUICK_FILTERS) break;
 		push(artist.name);
 	}
@@ -60,10 +62,33 @@ function SearchPage() {
 	const scrollRef = useVerticalScroll();
 	const artistsRef = useHorizontalScroll();
 	const releasesRef = useHorizontalScroll();
-	const { playlists, catalogTracks, recentlyPlayedIds } = useLibraryState();
+	const {
+		playlists,
+		localTracks,
+		catalogTracks,
+		serverAlbums,
+		historyItems,
+		recentlyPlayedIds,
+	} = useLibraryState();
 
-	const quickFilters = useMemo(() => buildQuickFilters(catalogTracks), [catalogTracks]);
+	const quickFilters = useMemo(
+		() => buildQuickFilters(catalogTracks, serverAlbums),
+		[catalogTracks, serverAlbums],
+	);
+
 	const recentTracks = useMemo(() => {
+		if (musicApi.isLiveMode && historyItems.length > 0) {
+			const seen = new Set();
+			const list = [];
+			for (const entry of historyItems) {
+				if (entry?.track?.id && !seen.has(entry.track.id)) {
+					seen.add(entry.track.id);
+					list.push(entry.track);
+				}
+				if (list.length >= 6) break;
+			}
+			if (list.length > 0) return list;
+		}
 		if (recentlyPlayedIds.length > 0) {
 			const byId = new Map(catalogTracks.map((t) => [t.id, t]));
 			const resolved = recentlyPlayedIds
@@ -73,12 +98,33 @@ function SearchPage() {
 			if (resolved.length > 0) return resolved;
 		}
 		return catalogTracks.slice(0, 6);
-	}, [recentlyPlayedIds, catalogTracks]);
+	}, [historyItems, recentlyPlayedIds, catalogTracks]);
 
-	const results = useMemo(
-		() => musicApi.searchCatalog(deferredQuery, playlists, catalogTracks),
+	const fetchLiveSearch = useCallback(
+		(signal) =>
+			musicApi.searchCatalogLive(deferredQuery, playlists, localTracks, { signal }),
+		[deferredQuery, playlists, localTracks],
+	);
+	const {
+		data: liveSearchResults,
+		error: liveSearchError,
+		isLoading: isSearching,
+	} = useLiveResource(deferredQuery || null, fetchLiveSearch, {
+		enabled: musicApi.isLiveMode && Boolean(deferredQuery),
+		initialData: EMPTY_SEARCH_RESULTS,
+	});
+
+	const demoResults = useMemo(
+		() =>
+			musicApi.isLiveMode
+				? null
+				: musicApi.searchCatalog(deferredQuery, playlists, catalogTracks),
 		[deferredQuery, playlists, catalogTracks],
 	);
+
+	const results = musicApi.isLiveMode ? liveSearchResults : demoResults;
+	const searchError = musicApi.isLiveMode ? liveSearchError : null;
+
 	const collections = useMemo(
 		() => [...results.albums, ...results.playlists],
 		[results.albums, results.playlists],
@@ -156,9 +202,17 @@ function SearchPage() {
 
 						<section className="search-section">
 							<h2 className="section-title">Recent Tracks</h2>
-							<TrackList tracks={recentTracks} queueTracks={catalogTracks} />
+							{recentTracks.length > 0 ? (
+								<TrackList tracks={recentTracks} queueTracks={catalogTracks} />
+							) : (
+								<p className="search-empty">Начните вводить запрос, чтобы найти треки и альбомы.</p>
+							)}
 						</section>
 					</>
+				) : isSearching ? (
+					<p className="search-empty">Searching…</p>
+				) : searchError ? (
+					<p className="search-empty">Search unavailable right now.</p>
 				) : !hasAnyResult ? (
 					<p className="search-empty">Nothing found for «{deferredQuery}»</p>
 				) : (

@@ -3,7 +3,12 @@
 // ============================================================================
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { adminApi } from "../../api/adminApi.js";
-import { getAlbumPublicationStatus } from "../utils/albumHelpers.js";
+import { emitCatalogChanged } from "../../services/catalogSync.js";
+import {
+	computeNextTrackNumber,
+	getAlbumPublicationStatus,
+	sortAlbumTracks,
+} from "../utils/albumHelpers.js";
 
 const STUDIO_POLL_INTERVAL_MS = 3000;
 
@@ -47,7 +52,7 @@ export function useAlbumStudio(albumId) {
 	const applyAlbumData = useCallback((key, data) => {
 		setState({
 			album: data.album,
-			tracks: data.tracks,
+			tracks: sortAlbumTracks(data.tracks ?? []),
 			fetchedKey: key,
 			loadedAtMs: Date.now(),
 			error: null,
@@ -94,7 +99,14 @@ export function useAlbumStudio(albumId) {
 				.getAlbum(albumId)
 				.then((data) => {
 					if (!cancelled && pendingMutationsRef.current === 0) {
+						const prevById = new Map(tracksRef.current.map((t) => [t.id, t.status]));
+						const statusChanged = (data.tracks ?? []).some(
+							(t) => prevById.get(t.id) === "processing" && t.status !== "processing",
+						);
 						applyAlbumData(activeKey, data);
+						if (statusChanged) {
+							emitCatalogChanged({ scope: "album", id: albumId, action: "status" });
+						}
 					}
 				})
 				.catch(() => {
@@ -166,15 +178,18 @@ export function useAlbumStudio(albumId) {
 	const addTrack = useCallback(
 		async (payload) =>
 			runMutation(async () => {
+				const discNo = Math.max(1, Number(payload.disc_no) || 1);
+				const trackNo =
+					payload.track_no || computeNextTrackNumber(tracksRef.current, discNo);
 				const { track } = await adminApi.createTrack({
 					album_id: albumId,
-					disc_no: payload.disc_no || 1,
-					track_no: payload.track_no || tracksRef.current.length + 1,
 					...payload,
+					disc_no: discNo,
+					track_no: trackNo,
 				});
 				setState((prev) => ({
 					...prev,
-					tracks: [...prev.tracks, track],
+					tracks: sortAlbumTracks([...prev.tracks, track]),
 					album: prev.album
 						? { ...prev.album, track_count: prev.album.track_count + 1 }
 						: prev.album,
@@ -238,22 +253,24 @@ export function useAlbumStudio(albumId) {
 		async (orderedTracks) =>
 			runMutation(async () => {
 				const previous = tracksRef.current;
-				setTracks(orderedTracks);
 				// Нумеруем треки последовательно внутри каждого диска
 				const discCounters = new Map();
-				const items = orderedTracks.map((t) => {
+				const items = [];
+				const optimisticTracks = orderedTracks.map((t) => {
 					const discNo = Math.max(1, Number(t.disc_no) || 1);
 					const nextNo = (discCounters.get(discNo) ?? 0) + 1;
 					discCounters.set(discNo, nextNo);
-					return {
+					items.push({
 						track_id: t.id,
 						disc_no: discNo,
 						track_no: nextNo,
-					};
+					});
+					return { ...t, disc_no: discNo, track_no: nextNo };
 				});
+				setTracks(sortAlbumTracks(optimisticTracks));
 				try {
 					const data = await adminApi.setAlbumTrackOrder(albumId, items);
-					setTracks(data.tracks);
+					setTracks(sortAlbumTracks(data?.tracks ?? []));
 				} catch (err) {
 					// При ошибке API откатываем визуальный порядок обратно
 					setTracks(previous);

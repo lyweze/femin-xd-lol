@@ -1,0 +1,163 @@
+/* ==========================================================================
+   Стили экрана аутентификации (`AuthScreen`) в эстетике Matte Obsidian & Smoked Glass
+   ========================================================================== */
+.auth-gate {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	padding: 24px;
+	box-sizing: border-box;
+	overflow: auto;
+	font-family: var(--font-ui);
+	color: var(--text-primary);
+}
+
+.auth-gate-card {
+	display: grid;
+	gap: 16px;
+	width: min(100%, 400px);
+	margin: auto;
+	padding: clamp(24px, 5vw, 36px);
+	box-sizing: border-box;
+	border-radius: 24px;
+	background: var(--surface-elevated);
+	border: 1px solid rgba(230, 227, 221, 0.08);
+	text-align: left;
+}
+
+.auth-gate-kicker {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	letter-spacing: 0.1em;
+	color: var(--accent-cover);
+}
+
+.auth-gate-title {
+	margin: 0;
+	font-family: var(--font-editorial);
+	font-size: 30px;
+	font-weight: 400;
+	line-height: 1.15;
+	color: var(--text-primary);
+}
+
+.auth-gate-subtitle {
+	margin: -6px 0 2px;
+	font-size: 13px;
+	line-height: 1.45;
+	color: var(--text-secondary);
+}
+
+.auth-gate-tabs {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+	padding: 4px;
+	border-radius: 12px;
+	background: rgba(255, 255, 255, 0.04);
+}
+
+.auth-gate-tab {
+	height: 34px;
+	border: none;
+	border-radius: 9px;
+	background: transparent;
+	color: var(--text-secondary);
+	font-family: var(--font-ui);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, color 0.15s ease;
+
+	&.is-active {
+		background: var(--surface-active);
+		color: var(--text-primary);
+	}
+}
+
+.auth-gate-field {
+	display: grid;
+	gap: 7px;
+	font-size: 13px;
+	color: var(--text-secondary);
+
+	input {
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+		padding: 12px 13px;
+		background: var(--bg-canvas);
+		color: var(--text-primary);
+		border: 1px solid var(--surface-active);
+		border-radius: var(--radius-sm);
+		font: inherit;
+		font-size: 15px;
+	}
+
+	input:focus-visible {
+		outline: 2px solid var(--accent-cover);
+		outline-offset: -1px;
+	}
+}
+
+.auth-gate-alert {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: rgba(220, 95, 70, 0.12);
+	border: 1px solid rgba(241, 167, 144, 0.25);
+
+	p {
+		margin: 0;
+		font-size: 13px;
+		color: #f1a790;
+	}
+}
+
+.auth-gate-retry {
+	justify-self: start;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--text-primary);
+	font-size: 12px;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.auth-gate-submit {
+	height: 44px;
+	margin-top: 4px;
+	border: none;
+	border-radius: var(--radius-item);
+	background: rgba(var(--accent-cover-rgb), 0.85);
+	color: var(--text-primary);
+	font-family: var(--font-ui);
+	font-size: 15px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: opacity 0.16s ease, background-color 0.16s ease;
+
+	&:hover:not(:disabled) {
+		background: var(--accent-cover);
+	}
+
+	&:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+}
+
+.auth-gate-back {
+	text-align: center;
+	color: var(--text-secondary);
+	font-size: 13px;
+	text-decoration: none;
+
+	&:hover {
+		color: var(--text-primary);
+	}
+}

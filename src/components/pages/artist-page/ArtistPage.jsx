@@ -1,8 +1,10 @@
 // ============================================================================
 // Страница исполнителя (`ArtistPage`): шапка, популярные треки и дискография
+// В Live-режиме загружает артиста и его релизы с сервера и обновляется по `catalogSync`.
 // ============================================================================
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { useLiveResource } from "../../../hooks/useLiveResource.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { useHorizontalScroll } from "../../../hooks/useHorizontalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
@@ -24,12 +26,43 @@ function ArtistPage() {
 	const { catalogTracks } = useLibraryState();
 	const { playQueue } = usePlayerActions();
 
-	const artist = useMemo(
-		() => musicApi.getArtist(id, catalogTracks),
-		[id, catalogTracks],
+	const isLiveMode = musicApi.isLiveMode && !String(id || "").startsWith("local-artist:");
+	const fetchLiveArtist = useCallback(
+		(signal) => musicApi.fetchArtist(id, { signal }),
+		[id],
 	);
+	const { data: liveArtist, isLoading } = useLiveResource(id, fetchLiveArtist, {
+		enabled: isLiveMode,
+	});
+
+	const localArtist = useMemo(() => {
+		if (isLiveMode) return null;
+		if (!musicApi.isLiveMode) return musicApi.getArtist(id, catalogTracks);
+		// Локальные загрузки (`local-artist:...`) в Live-режиме собираются из локальных треков
+		const localOnly = catalogTracks.filter((t) => t.is_local);
+		const found = musicApi.getArtists(localOnly).find((a) => a.id === id) ?? null;
+		if (!found) return null;
+		return {
+			...found,
+			topTracks: localOnly.filter((t) => t.artists.some((a) => a.id === id)),
+			albums: [],
+		};
+	}, [isLiveMode, id, catalogTracks]);
+
+	const artist = isLiveMode ? liveArtist : localArtist;
+
 	const topTracks = useMemo(() => artist?.topTracks ?? [], [artist]);
 	const albums = useMemo(() => artist?.albums ?? [], [artist]);
+
+	if (isLoading) {
+		return (
+			<div className="page-scroll artist-page" ref={scrollRef}>
+				<div className="artist-not-found">
+					<p>Loading artist…</p>
+				</div>
+			</div>
+		);
+	}
 
 	if (!artist) {
 		return (

@@ -2,191 +2,148 @@
 // Клиент Femin. Admin API v1.0 (/admin/v1/*)
 // Локальная разработка использует Go API. Статическая демоверсия сохраняет моки.
 // ============================================================================
+import { API_ORIGIN, IS_MOCK_ADMIN_MODE, buildQuery } from "./apiConfig.js";
+import { authApi } from "./authApi.js";
+import {
+	ADMIN_FORBIDDEN_EVENT,
+	AUTH_SESSION_EXPIRED_EVENT,
+	ApiError,
+	httpRequest,
+} from "./httpClient.js";
+import { emitCatalogChanged } from "../services/catalogSync.js";
 
-export const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN ?? "";
-const BASE_URL = `${API_ORIGIN}/admin/v1`;
+export { API_ORIGIN, IS_MOCK_ADMIN_MODE, ADMIN_FORBIDDEN_EVENT };
 
-/** Флаг активности встроенного OpenAPI-мока вместо реального HTTP-сервера */
-export const IS_MOCK_ADMIN_MODE = (import.meta.env?.VITE_USE_MOCK_ADMIN ?? (import.meta.env?.DEV ? "false" : "true")) === "true";
+export const SESSION_INVALID = AUTH_SESSION_EXPIRED_EVENT;
+export const AdminApiError = ApiError;
 
-export const SESSION_INVALID = "femin:admin-session-invalid";
+const ADMIN_PREFIX = "/admin/v1";
 
-const FALLBACK_MIME_BY_EXT = {
-	jpg: "image/jpeg",
-	jpeg: "image/jpeg",
-	png: "image/png",
-	webp: "image/webp",
-	flac: "audio/flac",
-	mp3: "audio/mpeg",
-	wav: "audio/wav",
-	m4a: "audio/mp4",
+/** Обратная совместимость для импортов `sessionApi` из `adminApi.js` */
+export const sessionApi = authApi;
+
+const CATALOG_MUTATION_EVENTS = {
+	updateArtist: (args) => ({ scope: "artist", id: args[0], action: "update" }),
+	deleteArtist: (args) => ({ scope: "artist", id: args[0], action: "delete" }),
+	uploadArtistAvatar: (args) => ({ scope: "artist", id: args[0], action: "avatar" }),
+	updateAlbum: (args) => ({ scope: "album", id: args[0], action: "update" }),
+	deleteAlbum: (args) => ({ scope: "album", id: args[0], action: "delete" }),
+	uploadAlbumCover: (args) => ({ scope: "album", id: args[0], action: "cover" }),
+	setAlbumTrackOrder: (args) => ({ scope: "album", id: args[0], action: "track-order" }),
+	publishAlbum: (args) => ({ scope: "album", id: args[0], action: "publish" }),
+	unpublishAlbum: (args) => ({ scope: "album", id: args[0], action: "unpublish" }),
+	createTrack: (_args, res) => ({ scope: "track", id: res?.track?.id ?? null, action: "create" }),
+	updateTrack: (args) => ({ scope: "track", id: args[0], action: "update" }),
+	deleteTrack: (args) => ({ scope: "track", id: args[0], action: "delete" }),
+	putTrackLyrics: (args) => ({ scope: "lyrics", id: args[0], action: "put" }),
+	deleteTrackLyrics: (args) => ({ scope: "lyrics", id: args[0], action: "delete" }),
 };
 
-async function resolveBinaryContentType(file) {
-	// Браузер определяет MIME по расширению. В том числе у обложек из public/temp
-	// за .jpeg могут скрываться WebP и PNG. Читаем только сигнатуру.
-	const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-	const signature = String.fromCharCode(...header);
-	if (signature.startsWith("RIFF") && signature.slice(8) === "WEBP") return "image/webp";
-	if (signature.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
-	if (signature.startsWith("\xff\xd8\xff")) return "image/jpeg";
-
-	if (file?.type && file.type !== "application/octet-stream") return file.type;
-	const ext = String(file?.name || "").split(".").pop()?.toLowerCase() || "";
-	return FALLBACK_MIME_BY_EXT[ext] || "application/octet-stream";
+function wrapWithCatalogSync(api, onCatalogChange) {
+	return Object.fromEntries(
+		Object.entries(api).map(([method, fn]) => {
+			const buildEvent = CATALOG_MUTATION_EVENTS[method];
+			if (!buildEvent) return [method, fn];
+			return [
+				method,
+				async (...args) => {
+					const res = await fn(...args);
+					onCatalogChange?.(buildEvent(args, res));
+					return res;
+				},
+			];
+		}),
+	);
 }
 
 /**
- * Типизированная ошибка Admin API с HTTP-статусом и машинным кодом (например `CONFLICT`, `VALIDATION_ERROR`).
+ * Создаёт клиент Admin API (`/admin/v1/*`) поверх переданного HTTP-транспорта.
  */
-export class AdminApiError extends Error {
-	constructor(status, code, message) {
-		super(message || code || `HTTP ${status}`);
-		this.name = "AdminApiError";
-		this.status = status;
-		this.code = code;
-	}
+export function createAdminApi(
+	request = httpRequest,
+	{ onCatalogChange = emitCatalogChanged } = {},
+) {
+	const adminRequest = (path, options = {}) =>
+		request(ADMIN_PREFIX, path, { ...options, isAdminScope: true });
+
+	const rawApi = {
+		// --- Артисты ---
+		listArtists: (params) => adminRequest(`/artists${buildQuery(params)}`),
+		getArtist: (artistId) => adminRequest(`/artists/${artistId}`),
+		createArtist: (body) => adminRequest("/artists", { method: "POST", body }),
+		updateArtist: (artistId, body) =>
+			adminRequest(`/artists/${artistId}`, { method: "PATCH", body }),
+		deleteArtist: (artistId) =>
+			adminRequest(`/artists/${artistId}`, { method: "DELETE" }),
+		uploadArtistAvatar: (artistId, file) =>
+			adminRequest(`/artists/${artistId}/avatar`, { method: "PUT", body: file }),
+
+		// --- Альбомы и публикация ---
+		listAlbums: (params) => adminRequest(`/albums${buildQuery(params)}`),
+		getAlbum: (albumId) => adminRequest(`/albums/${albumId}`),
+		createAlbum: (body) => adminRequest("/albums", { method: "POST", body }),
+		updateAlbum: (albumId, body) =>
+			adminRequest(`/albums/${albumId}`, { method: "PATCH", body }),
+		deleteAlbum: (albumId) =>
+			adminRequest(`/albums/${albumId}`, { method: "DELETE" }),
+		uploadAlbumCover: (albumId, file) =>
+			adminRequest(`/albums/${albumId}/cover`, { method: "PUT", body: file }),
+		setAlbumTrackOrder: (albumId, items) =>
+			adminRequest(`/albums/${albumId}/track-order`, {
+				method: "PUT",
+				body: { items },
+			}),
+		publishAlbum: (albumId, publishedAt) =>
+			adminRequest(`/albums/${albumId}/publish`, {
+				method: "POST",
+				body: publishedAt ? { published_at: publishedAt } : undefined,
+			}),
+		unpublishAlbum: (albumId) =>
+			adminRequest(`/albums/${albumId}/unpublish`, { method: "POST" }),
+
+		// --- Треки и аудио-загрузка ---
+		listTracks: (params) => adminRequest(`/tracks${buildQuery(params)}`),
+		getTrack: (trackId) => adminRequest(`/tracks/${trackId}`),
+		createTrack: (body) => adminRequest("/tracks", { method: "POST", body }),
+		updateTrack: (trackId, body) =>
+			adminRequest(`/tracks/${trackId}`, { method: "PATCH", body }),
+		deleteTrack: (trackId) =>
+			adminRequest(`/tracks/${trackId}`, { method: "DELETE" }),
+		uploadTrackAudio: (trackId, file) =>
+			adminRequest(`/tracks/${trackId}/audio`, { method: "PUT", body: file }),
+		reprocessTrack: (trackId) =>
+			adminRequest(`/tracks/${trackId}/reprocess`, { method: "POST" }),
+
+		// --- Тексты песен ---
+		listTrackLyrics: (trackId) => adminRequest(`/tracks/${trackId}/lyrics`),
+		putTrackLyrics: (trackId, language, body) =>
+			adminRequest(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
+				method: "PUT",
+				body,
+			}),
+		deleteTrackLyrics: (trackId, language) =>
+			adminRequest(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
+				method: "DELETE",
+			}),
+
+		// --- Пользователи и роли ---
+		listUsers: (params) => adminRequest(`/users${buildQuery(params)}`),
+		createUser: (body) => adminRequest("/users", { method: "POST", body }),
+		setUserRole: (userId, role) =>
+			adminRequest(`/users/${userId}/role`, { method: "PUT", body: { role } }),
+	};
+
+	return wrapWithCatalogSync(rawApi, onCatalogChange);
 }
 
-/** Сериализует объект фильтров в query-строку, отбрасывая пустые значения */
-function buildQuery(params = {}) {
-	const search = new URLSearchParams();
-	Object.entries(params).forEach(([key, value]) => {
-		if (value !== undefined && value !== null && value !== "") {
-			search.set(key, String(value));
-		}
-	});
-	const qs = search.toString();
-	return qs ? `?${qs}` : "";
-}
-
-/**
- * Универсальный HTTP-транспорт для `/admin/v1/*` с поддержкой JSON и бинарных `Blob`/`File` загрузок.
- * Отправляет cookie-сессию через `credentials: "include"`.
- */
-async function request(path, { method = "GET", body, headers = {}, session = false, signal } = {}) {
-	const isBinary = body instanceof Blob || body instanceof File;
-	const requestHeaders = { ...headers };
-
-	if (isBinary) {
-		requestHeaders["Content-Type"] = await resolveBinaryContentType(body);
-	} else if (body !== undefined) {
-		requestHeaders["Content-Type"] = "application/json";
-	}
-
-	const base = session ? `${API_ORIGIN}/api/v1` : BASE_URL;
-	const response = await fetch(`${base}${path}`, {
-		signal,
-		method,
-		credentials: "include",
-		headers: requestHeaders,
-		body: isBinary
-			? body
-			: body !== undefined
-				? JSON.stringify(body)
-				: undefined,
-	});
-
-	if (response.status === 204) {
-		return null;
-	}
-
-	if (!response.ok) {
-		if (!session && [401, 403].includes(response.status)) {
-			window.dispatchEvent(new Event(SESSION_INVALID));
-		}
-		const data = await response.json().catch(() => ({}));
-		throw new AdminApiError(response.status, data.code, data.message);
-	}
-
-	try {
-		return await response.json();
-	} catch {
-		throw new AdminApiError(
-			response.status,
-			"INVALID_RESPONSE",
-			"Сервер вернул некорректный JSON-ответ.",
-		);
-	}
-}
-
-export const sessionApi = {
-	me: (signal) => request("/me", { session: true, signal }),
-	login: (body) => request("/auth/login", { session: true, method: "POST", body }),
-	logout: () => request("/auth/logout", { session: true, method: "POST" }),
-};
-
-const liveAdminApi = {
-	// --- Артисты ---
-	listArtists: (params) => request(`/artists${buildQuery(params)}`),
-	getArtist: (artistId) => request(`/artists/${artistId}`),
-	createArtist: (body) => request("/artists", { method: "POST", body }),
-	updateArtist: (artistId, body) =>
-		request(`/artists/${artistId}`, { method: "PATCH", body }),
-	deleteArtist: (artistId) =>
-		request(`/artists/${artistId}`, { method: "DELETE" }),
-	uploadArtistAvatar: (artistId, file) =>
-		request(`/artists/${artistId}/avatar`, { method: "PUT", body: file }),
-
-	// --- Альбомы и публикация ---
-	listAlbums: (params) => request(`/albums${buildQuery(params)}`),
-	getAlbum: (albumId) => request(`/albums/${albumId}`),
-	createAlbum: (body) => request("/albums", { method: "POST", body }),
-	updateAlbum: (albumId, body) =>
-		request(`/albums/${albumId}`, { method: "PATCH", body }),
-	deleteAlbum: (albumId) => request(`/albums/${albumId}`, { method: "DELETE" }),
-	uploadAlbumCover: (albumId, file) =>
-		request(`/albums/${albumId}/cover`, { method: "PUT", body: file }),
-	setAlbumTrackOrder: (albumId, items) =>
-		request(`/albums/${albumId}/track-order`, {
-			method: "PUT",
-			body: { items },
-		}),
-	publishAlbum: (albumId, publishedAt) =>
-		request(`/albums/${albumId}/publish`, {
-			method: "POST",
-			body: publishedAt ? { published_at: publishedAt } : undefined,
-		}),
-	unpublishAlbum: (albumId) =>
-		request(`/albums/${albumId}/unpublish`, { method: "POST" }),
-
-	// --- Треки и аудио-загрузка ---
-	listTracks: (params) => request(`/tracks${buildQuery(params)}`),
-	getTrack: (trackId) => request(`/tracks/${trackId}`),
-	createTrack: (body) => request("/tracks", { method: "POST", body }),
-	updateTrack: (trackId, body) =>
-		request(`/tracks/${trackId}`, { method: "PATCH", body }),
-	deleteTrack: (trackId) => request(`/tracks/${trackId}`, { method: "DELETE" }),
-	uploadTrackAudio: (trackId, file) =>
-		request(`/tracks/${trackId}/audio`, { method: "PUT", body: file }),
-	reprocessTrack: (trackId) =>
-		request(`/tracks/${trackId}/reprocess`, { method: "POST" }),
-
-	// --- Тексты песен ---
-	listTrackLyrics: (trackId) => request(`/tracks/${trackId}/lyrics`),
-	putTrackLyrics: (trackId, language, body) =>
-		request(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
-			method: "PUT",
-			body,
-		}),
-	deleteTrackLyrics: (trackId, language) =>
-		request(`/tracks/${trackId}/lyrics/${encodeURIComponent(language)}`, {
-			method: "DELETE",
-		}),
-
-	// --- Пользователи и роли ---
-	listUsers: (params) => request(`/users${buildQuery(params)}`),
-	createUser: (body) => request("/users", { method: "POST", body }),
-	setUserRole: (userId, role) =>
-		request(`/users/${userId}/role`, { method: "PUT", body: { role } }),
-};
+const liveAdminApi = createAdminApi();
 
 // Мок-адаптер загружается динамически и не попадает в сетевой трафик live-режима
 let mockApiPromise = null;
 function loadMockAdminApi() {
 	if (!mockApiPromise) {
 		mockApiPromise = import("./adminMockAdapter.js").then(({ createAdminMockApi }) =>
-			createAdminMockApi(AdminApiError),
+			wrapWithCatalogSync(createAdminMockApi(AdminApiError), emitCatalogChanged),
 		);
 	}
 	return mockApiPromise;

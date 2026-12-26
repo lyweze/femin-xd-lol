@@ -3,7 +3,9 @@
 // Поддерживает создание, inline-редактирование, загрузку аватара и удаление.
 // ============================================================================
 import { useState } from "react";
+import ConfirmActionButton from "../components/ConfirmActionButton.jsx";
 import CoverUploader from "../components/CoverUploader.jsx";
+import LoadMoreToolbar from "../components/LoadMoreToolbar.jsx";
 import { useActionError } from "../hooks/useActionError.js";
 import { useArtists } from "../hooks/useArtists.js";
 
@@ -190,32 +192,12 @@ function ArtistsPage() {
 													>
 														Edit
 													</button>
-													{confirmDeleteId === artist.id ? (
-														<>
-															<button
-																type="button"
-																className="admin-btn admin-btn-danger admin-btn-sm"
-																onClick={() => handleDelete(artist.id)}
-															>
-																Confirm
-															</button>
-															<button
-																type="button"
-																className="admin-btn admin-btn-ghost admin-btn-sm"
-																onClick={() => setConfirmDeleteId(null)}
-															>
-																Cancel
-															</button>
-														</>
-													) : (
-														<button
-															type="button"
-															className="admin-btn admin-btn-danger admin-btn-sm"
-															onClick={() => setConfirmDeleteId(artist.id)}
-														>
-															Delete
-														</button>
-													)}
+													<ConfirmActionButton
+														isConfirming={confirmDeleteId === artist.id}
+														onRequestConfirm={() => setConfirmDeleteId(artist.id)}
+														onConfirm={() => handleDelete(artist.id)}
+														onCancel={() => setConfirmDeleteId(null)}
+													/>
 												</>
 											)}
 										</div>
@@ -235,18 +217,11 @@ function ArtistsPage() {
 				</table>
 			</div>
 
-			{hasMore && (
-				<div className="admin-toolbar">
-					<button
-						type="button"
-						className="admin-btn admin-btn-ghost"
-						disabled={isLoading}
-						onClick={loadMore}
-					>
-						Load More
-					</button>
-				</div>
-			)}
+			<LoadMoreToolbar
+				hasMore={hasMore}
+				isLoading={isLoading}
+				onLoadMore={loadMore}
+			/>
 		</div>
 	);
 }

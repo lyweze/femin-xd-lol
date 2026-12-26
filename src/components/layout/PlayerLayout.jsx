@@ -5,9 +5,11 @@
 // ============================================================================
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/authContext.js";
 import { usePlayerActions, usePlayerUiState } from "../../context/playerContexts.js";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import { useSidebar } from "../../hooks/useSidebar.js";
+import { AuthScreen } from "../auth/AuthScreen.jsx";
 import PlaylistEditModal from "../playlist/playlist-edit-modal/PlaylistEditModal.jsx";
 import { ChevronRightIcon, QueueIcon } from "../shared/icons/Icons.jsx";
 import TrackActionMenu from "../shared/track-action-menu/TrackActionMenu.jsx";
@@ -40,6 +42,7 @@ function QueueNoticeToast() {
 function PlayerLayout() {
 	const location = useLocation();
 	const navigate = useNavigate();
+	const { isLiveMode, isLoading, isAuthenticated } = useAuth();
 	const isMobile = useMediaQuery("(max-width: 768px)");
 	const { isOpen: isSidebarOpen, toggle: toggleSidebar } = useSidebar(true);
 	const { createPlaylist } = usePlayerActions();
@@ -60,6 +63,24 @@ function PlayerLayout() {
 		() => ({ openCreatePlaylist }),
 		[openCreatePlaylist],
 	);
+
+	if (isLiveMode && isLoading) {
+		return (
+			<>
+				<AmbientBg />
+				<div className="admin-forbidden">Проверяем сессию…</div>
+			</>
+		);
+	}
+
+	if (isLiveMode && !isAuthenticated) {
+		return (
+			<>
+				<AmbientBg />
+				<AuthScreen />
+			</>
+		);
+	}
 
 	return (
 		<>

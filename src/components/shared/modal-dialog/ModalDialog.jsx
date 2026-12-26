@@ -20,6 +20,7 @@ function ModalDialogInner({
 	onSubmit,
 	submitLabel = "Save",
 	submitDisabled = false,
+	cancelLabel = "Cancel",
 	onDelete,
 	deleteLabel = "Delete",
 	children,
@@ -166,7 +167,7 @@ function ModalDialogInner({
 
 					<div className="ob-modal-foot-right">
 						<button type="button" className="ob-modal-btn is-ghost" onClick={onClose}>
-							Cancel
+							{cancelLabel}
 						</button>
 						{onSubmit && (
 							<button

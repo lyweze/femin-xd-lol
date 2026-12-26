@@ -4,6 +4,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { formatArtistNames } from "../../utils/format.js";
+import ConfirmActionButton from "../components/ConfirmActionButton.jsx";
+import LoadMoreToolbar from "../components/LoadMoreToolbar.jsx";
 import { useActionError } from "../hooks/useActionError.js";
 import { useAlbums } from "../hooks/useAlbums.js";
 import { useArtists } from "../hooks/useArtists.js";
@@ -233,32 +235,12 @@ function AlbumsListPage() {
 											>
 												Open Studio
 											</Link>
-											{confirmDeleteId === album.id ? (
-												<>
-													<button
-														type="button"
-														className="admin-btn admin-btn-danger admin-btn-sm"
-														onClick={() => handleDelete(album)}
-													>
-														Confirm
-													</button>
-													<button
-														type="button"
-														className="admin-btn admin-btn-ghost admin-btn-sm"
-														onClick={() => setConfirmDeleteId(null)}
-													>
-														Cancel
-													</button>
-												</>
-											) : (
-												<button
-													type="button"
-													className="admin-btn admin-btn-danger admin-btn-sm"
-													onClick={() => setConfirmDeleteId(album.id)}
-												>
-													Delete
-												</button>
-											)}
+											<ConfirmActionButton
+												isConfirming={confirmDeleteId === album.id}
+												onRequestConfirm={() => setConfirmDeleteId(album.id)}
+												onConfirm={() => handleDelete(album)}
+												onCancel={() => setConfirmDeleteId(null)}
+											/>
 										</div>
 									</td>
 								</tr>
@@ -276,18 +258,12 @@ function AlbumsListPage() {
 				</table>
 			</div>
 
-			{hasMore && (
-				<div className="admin-toolbar">
-					<button
-						type="button"
-						className="admin-btn admin-btn-ghost"
-						disabled={isLoading}
-						onClick={loadMore}
-					>
-						{isLoading ? "Loading..." : "Load More"}
-					</button>
-				</div>
-			)}
+			<LoadMoreToolbar
+				hasMore={hasMore}
+				isLoading={isLoading}
+				onLoadMore={loadMore}
+				showLoadingText
+			/>
 		</div>
 	);
 }

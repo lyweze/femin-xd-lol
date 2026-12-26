@@ -1,10 +1,18 @@
+// ============================================================================
+// Единый провайдер авторизации (`AuthProvider`)
+// В Live-режиме синхронизирует cookie-сессию `femin_session` между плеером и админкой.
+// В Demo-режиме (GitHub Pages / VITE_USE_MOCK_ADMIN=true) использует локальный профиль.
+// ============================================================================
 import { useState, useMemo, useCallback, useEffect } from "react";
+import { IS_MOCK_API_MODE } from "../api/apiConfig.js";
+import { authApi } from "../api/authApi.js";
+import {
+	ADMIN_FORBIDDEN_EVENT,
+	AUTH_SESSION_EXPIRED_EVENT,
+} from "../api/httpClient.js";
 import { readStorageJson, writeStorageJson } from "../utils/storage.js";
 import { AuthContext } from "./authContext.js";
 
-// ============================================================================
-// Провайдер авторизации (локальный профиль по умолчанию «User» с правами admin)
-// ============================================================================
 export const ACCOUNT_STORAGE_KEY = "matte_obsidian_local_account";
 
 const DEFAULT_USERNAME = "User";
@@ -34,23 +42,50 @@ function readStoredUser() {
 		...INITIAL_LOCAL_USER,
 		...saved,
 		username: saved.username.trim().slice(0, 40) || DEFAULT_USERNAME,
-		// Пока оставляем права администратора всем локальным аккаунтам
 		role: "admin",
 		mode: "LOCAL",
 	};
 }
 
+function toLiveUser(user) {
+	if (!user) return null;
+	return { ...user, mode: "LIVE" };
+}
+
 /**
- * Оборачивает приложение состоянием локального пользователя, правами доступа
- * и управлением модальным окном смены имени профиля.
+ * Оборачивает приложение единым состоянием пользователя, правами доступа
+ * и методами входа, регистрации и выхода.
  */
+async function fetchSessionState(signal) {
+	try {
+		const res = await authApi.me(signal);
+		if (signal?.aborted) return null;
+		return { user: toLiveUser(res?.user), error: null };
+	} catch (err) {
+		if (signal?.aborted) return null;
+		if (err?.status === 401) {
+			return { user: null, error: null };
+		}
+		return {
+			user: null,
+			error: "Сервер API недоступен. Проверьте запуск бэкенда и прокси.",
+		};
+	}
+}
+
 export function AuthProvider({ children }) {
-	const [user, setUser] = useState(readStoredUser);
+	const [liveState, setLiveState] = useState(() => ({
+		user: undefined, // undefined = проверка /me, null = не авторизован
+		error: null,
+	}));
+	const [localUser, setLocalUser] = useState(readStoredUser);
 	const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
 
+	// В Demo-режиме сохраняем локальный профиль в localStorage
 	useEffect(() => {
-		if (user) {
-			writeStorageJson(ACCOUNT_STORAGE_KEY, user);
+		if (!IS_MOCK_API_MODE) return;
+		if (localUser) {
+			writeStorageJson(ACCOUNT_STORAGE_KEY, localUser);
 		} else {
 			try {
 				localStorage.removeItem(ACCOUNT_STORAGE_KEY);
@@ -58,11 +93,55 @@ export function AuthProvider({ children }) {
 				// Игнорируем ошибку доступа к localStorage
 			}
 		}
-	}, [user]);
+	}, [localUser]);
+
+	// В Live-режиме проверяем cookie-сессию при старте и слушаем глобальные 401/403 события
+	useEffect(() => {
+		if (IS_MOCK_API_MODE) return undefined;
+		const controller = new AbortController();
+
+		void fetchSessionState(controller.signal).then((nextState) => {
+			if (!controller.signal.aborted && nextState) {
+				setLiveState(nextState);
+			}
+		});
+
+		const handleExpired = () => {
+			setLiveState({ user: null, error: null });
+			setIsAccountModalOpen(false);
+		};
+
+		const handleAdminForbidden = () => {
+			// При снятии роли админа (403) обновляем /me: сессия слушателя в плеере сохраняется
+			void fetchSessionState(controller.signal).then((nextState) => {
+				if (!controller.signal.aborted && nextState) {
+					setLiveState(nextState);
+				}
+			});
+		};
+
+		window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleExpired);
+		window.addEventListener(ADMIN_FORBIDDEN_EVENT, handleAdminForbidden);
+		return () => {
+			controller.abort();
+			window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleExpired);
+			window.removeEventListener(ADMIN_FORBIDDEN_EVENT, handleAdminForbidden);
+		};
+	}, []);
+
+	const refreshSession = useCallback(async () => {
+		if (IS_MOCK_API_MODE) return localUser;
+		setLiveState({ user: undefined, error: null });
+		const nextState = await fetchSessionState();
+		if (!nextState) return null;
+		setLiveState(nextState);
+		return nextState.user;
+	}, [localUser]);
 
 	const updateUsername = useCallback((rawName) => {
+		if (!IS_MOCK_API_MODE) return null;
 		const cleanName = String(rawName || "").trim().slice(0, 40) || DEFAULT_USERNAME;
-		setUser((prev) => ({
+		setLocalUser((prev) => ({
 			...(prev || INITIAL_LOCAL_USER),
 			username: cleanName,
 			role: "admin",
@@ -79,43 +158,96 @@ export function AuthProvider({ children }) {
 		setIsAccountModalOpen(false);
 	}, []);
 
-	const login = useCallback(async ({ email, username } = {}) => {
-		const nextUser = {
-			id: INITIAL_LOCAL_USER.id,
-			username: String(username || "").trim().slice(0, 40) || DEFAULT_USERNAME,
-			email: email || DEFAULT_EMAIL,
-			role: "admin",
-			mode: "LOCAL",
-		};
-		setUser(nextUser);
+	const login = useCallback(async ({ email, username, password } = {}) => {
+		if (IS_MOCK_API_MODE) {
+			const nextUser = {
+				id: INITIAL_LOCAL_USER.id,
+				username: String(username || "").trim().slice(0, 40) || DEFAULT_USERNAME,
+				email: email || DEFAULT_EMAIL,
+				role: "admin",
+				mode: "LOCAL",
+			};
+			setLocalUser(nextUser);
+			return nextUser;
+		}
+		const res = await authApi.login({
+			email: String(email || "").trim(),
+			password: String(password || ""),
+		});
+		const nextUser = toLiveUser(res?.user);
+		setLiveState({ user: nextUser, error: null });
+		return nextUser;
 	}, []);
 
-	const logout = useCallback(async () => {
-		setUser(null);
+	const register = useCallback(async ({ email, username, password } = {}) => {
+		if (IS_MOCK_API_MODE) {
+			return login({ email, username, password });
+		}
+		const res = await authApi.register({
+			email: String(email || "").trim(),
+			username: String(username || "").trim(),
+			password: String(password || ""),
+		});
+		const nextUser = toLiveUser(res?.user);
+		setLiveState({ user: nextUser, error: null });
+		return nextUser;
+	}, [login]);
+
+	const performLogout = useCallback(async (allDevices = false) => {
+		if (IS_MOCK_API_MODE) {
+			setLocalUser(null);
+			setIsAccountModalOpen(false);
+			return;
+		}
+		try {
+			await (allDevices ? authApi.logoutAll() : authApi.logout());
+		} catch (err) {
+			if (err?.status !== 401) {
+				throw err;
+			}
+		}
+		setLiveState({ user: null, error: null });
+		setIsAccountModalOpen(false);
 	}, []);
+
+	const logout = useCallback(() => performLogout(false), [performLogout]);
+	const logoutAll = useCallback(() => performLogout(true), [performLogout]);
+
+	const activeUser = IS_MOCK_API_MODE ? localUser : liveState.user;
+	const isLoading = !IS_MOCK_API_MODE && liveState.user === undefined && !liveState.error;
+	const authError = IS_MOCK_API_MODE ? null : liveState.error;
 
 	const value = useMemo(
 		() => ({
-			user,
-			isLoading: false,
-			isAuthenticated: Boolean(user),
-			// Оставляем админ-права активными для локальных профилей
-			isAdmin: Boolean(user),
+			user: activeUser,
+			isLiveMode: !IS_MOCK_API_MODE,
+			isLoading,
+			authError,
+			isAuthenticated: Boolean(activeUser),
+			isAdmin: Boolean(activeUser && activeUser.role === "admin"),
 			isAccountModalOpen,
 			openAccountModal,
 			closeAccountModal,
 			updateUsername,
 			login,
+			register,
 			logout,
+			logoutAll,
+			refreshSession,
 		}),
 		[
-			user,
+			activeUser,
+			isLoading,
+			authError,
 			isAccountModalOpen,
 			openAccountModal,
 			closeAccountModal,
 			updateUsername,
 			login,
+			register,
 			logout,
+			logoutAll,
+			refreshSession,
 		],
 	);
 

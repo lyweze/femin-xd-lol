@@ -83,6 +83,10 @@
 		margin: 0 0 10px;
 	}
 
+	.main-load-more {
+		margin: 4px 0 18px;
+	}
+
 	.main-recent-rail {
 		display: flex;
 		align-items: center;

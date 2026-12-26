@@ -247,8 +247,18 @@ export function loadCoverAppearance(coverUrl, fallbackAccent = DEFAULT_ACCENT) {
 
 	const promise = new Promise((resolve) => {
 		const img = new Image();
-		if (!coverUrl.startsWith("data:")) {
-			img.crossOrigin = "anonymous";
+		if (!coverUrl.startsWith("data:") && !coverUrl.startsWith("blob:")) {
+			let isCrossOrigin = false;
+			if (typeof window !== "undefined") {
+				try {
+					isCrossOrigin =
+						new URL(coverUrl, window.location.href).origin !== window.location.origin;
+				} catch {
+					isCrossOrigin = false;
+				}
+			}
+			// На одном origin anonymous отправляет cookie `femin_session`; на другом нужен use-credentials.
+			img.crossOrigin = isCrossOrigin ? "use-credentials" : "anonymous";
 		}
 
 		img.onload = async () => {

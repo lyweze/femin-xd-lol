@@ -18,16 +18,16 @@ import {
 	writeStoredPlaylists,
 } from "./playerPlaylists.js";
 
-export function usePlaylistsManager() {
-	const [playlists, setPlaylists] = useState(readStoredPlaylists);
+export function usePlaylistsManager({ userId = null, isLiveMode = false } = {}) {
+	const [playlists, setPlaylists] = useState(() => readStoredPlaylists(userId, isLiveMode));
 	const playlistsRef = useRef(playlists);
 	const idbCoverIdsRef = useRef(new Set());
 	const coverOpSeqRef = useRef(new Map());
 
 	useEffect(() => {
 		playlistsRef.current = playlists;
-		writeStoredPlaylists(playlists, idbCoverIdsRef.current);
-	}, [playlists]);
+		writeStoredPlaylists(playlists, idbCoverIdsRef.current, userId, isLiveMode);
+	}, [playlists, userId, isLiveMode]);
 
 	// Гидратация обложек из IndexedDB + одноразовая миграция старых data-URI из localStorage
 	useEffect(() => {
@@ -58,7 +58,12 @@ export function usePlaylistsManager() {
 			}
 
 			if (migratedAny) {
-				writeStoredPlaylists(playlistsRef.current, idbCoverIdsRef.current);
+				writeStoredPlaylists(
+					playlistsRef.current,
+					idbCoverIdsRef.current,
+					userId,
+					isLiveMode,
+				);
 			}
 
 			if (coversFromIdb.size > 0) {
@@ -81,7 +86,7 @@ export function usePlaylistsManager() {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [userId, isLiveMode]);
 
 	const persistCoverAsync = useCallback((playlistId, cover) => {
 		const seq = (coverOpSeqRef.current.get(playlistId) ?? 0) + 1;
@@ -100,9 +105,14 @@ export function usePlaylistsManager() {
 		savePlaylistCoverInIdb(playlistId, cover).then((saved) => {
 			if (!saved || coverOpSeqRef.current.get(playlistId) !== seq) return;
 			idbCoverIdsRef.current.add(playlistId);
-			writeStoredPlaylists(playlistsRef.current, idbCoverIdsRef.current);
+			writeStoredPlaylists(
+				playlistsRef.current,
+				idbCoverIdsRef.current,
+				userId,
+				isLiveMode,
+			);
 		});
-	}, []);
+	}, [userId, isLiveMode]);
 
 	const createPlaylist = useCallback(
 		(payload) => {

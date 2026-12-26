@@ -8,6 +8,14 @@ import { createQueueEntry } from "./playerQueue.js";
 export const SESSION_STORAGE_KEY = "matte_obsidian_player_session";
 export const RECENT_STORAGE_KEY = "matte_obsidian_recently_played";
 
+export function getSessionStorageKey(userId = null, isLiveMode = false) {
+	return isLiveMode && userId ? `${SESSION_STORAGE_KEY}:${userId}` : SESSION_STORAGE_KEY;
+}
+
+export function getRecentStorageKey(userId = null, isLiveMode = false) {
+	return isLiveMode && userId ? `${RECENT_STORAGE_KEY}:${userId}` : RECENT_STORAGE_KEY;
+}
+
 export const CROSSFADE_OPTIONS = [0, 3, 6];
 export const MAX_RECENT_TRACKS = 16;
 const MAX_SAVED_QUEUE_ITEMS = 200;
@@ -36,16 +44,19 @@ export function recordRecentlyPlayed(prevIds = [], trackId, max = MAX_RECENT_TRA
 	return [trackId, ...filtered].slice(0, max);
 }
 
-export function readStoredRecentIds() {
+export function readStoredRecentIds(userId = null, isLiveMode = false) {
 	return readStorageJson(
-		RECENT_STORAGE_KEY,
+		getRecentStorageKey(userId, isLiveMode),
 		[],
 		(val) => Array.isArray(val) && val.every((id) => typeof id === "string"),
 	);
 }
 
-export function writeStoredRecentIds(ids) {
-	writeStorageJson(RECENT_STORAGE_KEY, Array.isArray(ids) ? ids.slice(0, MAX_RECENT_TRACKS) : []);
+export function writeStoredRecentIds(ids, userId = null, isLiveMode = false) {
+	writeStorageJson(
+		getRecentStorageKey(userId, isLiveMode),
+		Array.isArray(ids) ? ids.slice(0, MAX_RECENT_TRACKS) : [],
+	);
 }
 
 /**
@@ -146,15 +157,15 @@ export function restorePlayerSession(rawSession, catalogTracks = []) {
 	};
 }
 
-export function readStoredPlayerSession(catalogTracks) {
+export function readStoredPlayerSession(catalogTracks, userId = null, isLiveMode = false) {
 	const raw = readStorageJson(
-		SESSION_STORAGE_KEY,
+		getSessionStorageKey(userId, isLiveMode),
 		null,
 		(val) => Boolean(val && typeof val === "object" && Array.isArray(val.queue)),
 	);
 	return restorePlayerSession(raw, catalogTracks);
 }
 
-export function writeStoredPlayerSession(snapshot) {
-	writeStorageJson(SESSION_STORAGE_KEY, serializePlayerSession(snapshot));
+export function writeStoredPlayerSession(snapshot, userId = null, isLiveMode = false) {
+	writeStorageJson(getSessionStorageKey(userId, isLiveMode), serializePlayerSession(snapshot));
 }

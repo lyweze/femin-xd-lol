@@ -24,7 +24,7 @@ const FAVOURITES_SHEET_ITEM = {
 
 function MobileMenuSheet({ isOpen, onClose, onCreatePlaylist }) {
 	const navigate = useNavigate();
-	const { user, isAdmin, openAccountModal } = useAuth();
+	const { user, isLiveMode, isAdmin, openAccountModal } = useAuth();
 	const { likedIds, playlists, catalogTracks } = useLibraryState();
 
 	const catalogIdSet = useMemo(
@@ -144,7 +144,7 @@ function MobileMenuSheet({ isOpen, onClose, onCreatePlaylist }) {
 							onClose();
 							openAccountModal();
 						}}
-						aria-label="Edit account name"
+						aria-label={isLiveMode ? "Account & active session" : "Edit account name"}
 					>
 						<div className="mobile-sheet-avatar" aria-hidden="true">
 							<span>{initialLetter}</span>

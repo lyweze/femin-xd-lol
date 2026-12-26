@@ -1,9 +1,10 @@
 // ============================================================================
 // Корневой провайдер плеера (`PlayerProvider`)
 // Объединяет доменные менеджеры (медиатека, воспроизведение, UI-оверлеи, время)
-// и раздаёт их через раздельные контексты для минимальных ререндеров.
+// и в Live-режиме синхронизируется с Go API и событиями Admin Studio.
 // ============================================================================
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { IS_MOCK_API_MODE } from "../api/apiConfig.js";
 import { MOCK_TRACKS } from "../services/mockData.js";
 import {
 	getLyricsSnapshotForTracks,
@@ -30,6 +31,7 @@ import {
 	writeStorageJson,
 	writeStorageValue,
 } from "../utils/storage.js";
+import { useAuth } from "./authContext.js";
 import {
 	LibraryStateContext,
 	PlaybackStateContext,
@@ -53,6 +55,12 @@ import {
 	unshuffleUpcomingQueue,
 } from "./playerQueue.js";
 import {
+	createPlayReporter,
+	mergeServerLyricsEntry,
+	reconcileQueueWithServerTracks,
+	removeUnavailableServerTracks,
+} from "./playerServerSync.js";
+import {
 	nextCrossfadeSec,
 	readStoredPlayerSession,
 	readStoredRecentIds,
@@ -60,27 +68,34 @@ import {
 	writeStoredPlayerSession,
 	writeStoredRecentIds,
 } from "./playerSession.js";
+import { useLiveCatalog } from "./useLiveCatalog.js";
 import { useLocalTrackManager } from "./useLocalTrackManager.js";
 import { usePlayerUiManager } from "./usePlayerUiManager.js";
 import { usePlaylistsManager } from "./usePlaylistsManager.js";
 
 const LIKED_STORAGE_KEY = "matte_obsidian_liked_tracks";
 const VOLUME_STORAGE_KEY = "matte_obsidian_volume";
-const RESTART_THRESHOLD_MS = 3000; // После 3 секунд кнопка «Назад» перезапускает трек с 00:00
+const RESTART_THRESHOLD_MS = 3000;
 const SESSION_SAVE_INTERVAL_MS = 3500;
 const RECENT_RECORD_DELAY_MS = 1500;
 const DEFAULT_VOLUME = 0.8;
 const DEFAULT_LIKED_IDS = MOCK_TRACKS.slice(0, 1).map((track) => track.id);
 const REPEAT_CYCLE = { off: "all", all: "one", one: "off" };
 
-export function PlayerProvider({ children }) {
+function getLikedStorageKey(userId, isLiveMode) {
+	return isLiveMode && userId ? `${LIKED_STORAGE_KEY}:${userId}` : LIKED_STORAGE_KEY;
+}
+
+function PlayerSessionProvider({ userId, isLiveMode, isAuthenticated, children }) {
 	const [initialSession] = useState(() => {
-		const initialTracks = [...getLocalTracksSnapshot(), ...MOCK_TRACKS];
-		const restored = readStoredPlayerSession(initialTracks);
+		const initialTracks = isLiveMode
+			? getLocalTracksSnapshot()
+			: [...getLocalTracksSnapshot(), ...MOCK_TRACKS];
+		const restored = readStoredPlayerSession(initialTracks, userId, isLiveMode);
 		if (restored) return restored;
 		return {
-			items: buildQueueFromTracks(initialTracks, "context"),
-			currentIndex: initialTracks.length > 0 ? 0 : -1,
+			items: isLiveMode ? [] : buildQueueFromTracks(initialTracks, "context"),
+			currentIndex: !isLiveMode && initialTracks.length > 0 ? 0 : -1,
 			positionMs: 0,
 			isShuffle: false,
 			repeatMode: "off",
@@ -101,11 +116,19 @@ export function PlayerProvider({ children }) {
 	);
 	const [isMuted, setIsMuted] = useState(false);
 	const [likedIds, setLikedIds] = useState(() =>
-		readStorageJson(LIKED_STORAGE_KEY, DEFAULT_LIKED_IDS, Array.isArray),
+		readStorageJson(
+			getLikedStorageKey(userId, isLiveMode),
+			isLiveMode ? [] : DEFAULT_LIKED_IDS,
+			Array.isArray,
+		),
 	);
-	const [recentlyPlayedIds, setRecentlyPlayedIds] = useState(readStoredRecentIds);
+	const [recentlyPlayedIds, setRecentlyPlayedIds] = useState(() =>
+		isLiveMode ? [] : readStoredRecentIds(userId, false),
+	);
 	const [lyricsByTrack, setLyricsByTrack] = useState(() =>
-		getLyricsSnapshotForTracks([...getLocalTracksSnapshot(), ...MOCK_TRACKS]),
+		isLiveMode
+			? {}
+			: getLyricsSnapshotForTracks([...getLocalTracksSnapshot(), ...MOCK_TRACKS]),
 	);
 	const [durationOverrides, setDurationOverrides] = useState({});
 	const [missingLocalAudioIds, setMissingLocalAudioIds] = useState(() => new Set());
@@ -117,7 +140,7 @@ export function PlayerProvider({ children }) {
 		deletePlaylist,
 		removeTrackFromPlaylists,
 		toggleTrackInPlaylist: togglePlaylistTrackRaw,
-	} = usePlaylistsManager();
+	} = usePlaylistsManager({ userId, isLiveMode });
 
 	const {
 		fullscreenPhase,
@@ -151,7 +174,6 @@ export function PlayerProvider({ children }) {
 			? queue[currentQueueIndex + 1].track
 			: null;
 
-	// Рефы дублируют актуальное состояние, чтобы экшены сохраняли стабильные ссылки
 	const queueStateRef = useRef(queueState);
 	const currentTrackRef = useRef(currentTrack);
 	const isPlayingRef = useRef(isPlaying);
@@ -162,6 +184,8 @@ export function PlayerProvider({ children }) {
 	const currentTimeRef = useRef(initialSession.positionMs);
 	const durationRef = useRef(0);
 	const restartRef = useRef(() => {});
+	const serverHydratedOnceRef = useRef(false);
+	const lyricsByTrackRef = useRef(lyricsByTrack);
 
 	const coverUrl = currentTrack?.cover?.small_url ?? null;
 	const fallbackAccent = currentTrack?.accent || DEFAULT_ACCENT;
@@ -185,14 +209,18 @@ export function PlayerProvider({ children }) {
 	}, [coverUrl, fallbackAccent]);
 
 	useEffect(() => {
-		writeStorageJson(LIKED_STORAGE_KEY, likedIds);
-	}, [likedIds]);
+		writeStorageJson(getLikedStorageKey(userId, isLiveMode), likedIds);
+	}, [likedIds, userId, isLiveMode]);
 
 	useEffect(() => {
-		writeStoredRecentIds(recentlyPlayedIds);
-	}, [recentlyPlayedIds]);
+		if (!isLiveMode) {
+			writeStoredRecentIds(recentlyPlayedIds, userId, false);
+		}
+	}, [recentlyPlayedIds, userId, isLiveMode]);
 
+	// Подписка на локальные тексты в Demo-режиме
 	useEffect(() => {
+		if (isLiveMode) return undefined;
 		const refreshLyrics = () => {
 			setLyricsByTrack(
 				getLyricsSnapshotForTracks([...getLocalTracksSnapshot(), ...MOCK_TRACKS]),
@@ -201,7 +229,80 @@ export function PlayerProvider({ children }) {
 		const unsubscribe = subscribeLyricsChanges(refreshLyrics);
 		void probeTempLyricsForTracks(MOCK_TRACKS);
 		return unsubscribe;
+	}, [isLiveMode]);
+
+	const handleLyricsLoaded = useCallback((trackId, lyrics) => {
+		setLyricsByTrack((prev) => mergeServerLyricsEntry(prev, trackId, lyrics));
 	}, []);
+
+	const handleLyricsInvalidated = useCallback((trackId) => {
+		setLyricsByTrack((prev) => {
+			if (!(trackId in prev)) return prev;
+			const next = { ...prev };
+			delete next[trackId];
+			return next;
+		});
+	}, []);
+
+	const handleTracksUnavailable = useCallback(
+		(predicate) => {
+			setQueueState((prev) => {
+				const next = removeUnavailableServerTracks(prev, predicate);
+				if (next !== prev && next.currentIndex < 0) {
+					setIsPlaying(false);
+					resetFullscreen();
+				}
+				return next;
+			});
+		},
+		[resetFullscreen],
+	);
+
+	const handleSnapshotApplied = useCallback(
+		(serverTracks) => {
+			const mergedForQueue = [...getLocalTracksSnapshot(), ...serverTracks];
+			if (!serverHydratedOnceRef.current) {
+				serverHydratedOnceRef.current = true;
+				setQueueState((prev) => {
+					if (prev.items.length > 0) {
+						return reconcileQueueWithServerTracks(prev, serverTracks);
+					}
+					const restored = readStoredPlayerSession(mergedForQueue, userId, true);
+					if (restored) return restored;
+					if (mergedForQueue.length > 0) {
+						return {
+							items: buildQueueFromTracks(mergedForQueue, "context"),
+							currentIndex: 0,
+						};
+					}
+					return prev;
+				});
+			} else {
+				setQueueState((prev) => reconcileQueueWithServerTracks(prev, serverTracks));
+			}
+		},
+		[userId],
+	);
+
+	const {
+		serverCatalog,
+		refreshCatalog,
+		loadMoreAlbums,
+		loadTrackLyrics,
+		reportPlay,
+		handleServerAudioError,
+	} = useLiveCatalog({
+		isLiveMode,
+		isAuthenticated,
+		lyricsByTrackRef,
+		onLyricsLoaded: handleLyricsLoaded,
+		onLyricsInvalidated: handleLyricsInvalidated,
+		onTracksUnavailable: handleTracksUnavailable,
+		onSnapshotApplied: handleSnapshotApplied,
+		onNotice: showQueueNotice,
+	});
+	const reportPlayHandlerRef = useRef(reportPlay);
+	const playReporterRef = useRef(null);
 
 	const handleDurationDetected = useCallback((trackId, detectedMs) => {
 		setDurationOverrides((prev) =>
@@ -228,7 +329,6 @@ export function PlayerProvider({ children }) {
 		});
 	}, []);
 
-	/** Запускает трек в контексте переданного списка (или ставит на паузу активный) */
 	const playTrack = useCallback((track, nextQueue = null) => {
 		if (!track) return;
 
@@ -269,7 +369,6 @@ export function PlayerProvider({ children }) {
 		setIsPlaying(true);
 	}, []);
 
-	/** Заменяет очередь коллекцией и запускает воспроизведение с первой позиции */
 	const playQueue = useCallback((tracks, { shuffle = false } = {}) => {
 		if (!Array.isArray(tracks) || tracks.length === 0) return;
 		const built = buildQueueFromTracks(tracks, "context");
@@ -279,12 +378,12 @@ export function PlayerProvider({ children }) {
 		const restartingSame = currentTrackRef.current?.id === items[0]?.track?.id;
 		setQueueState({ items, currentIndex: 0 });
 		if (restartingSame) {
+			playReporterRef.current?.completeRepeatCycle();
 			restartRef.current(true);
 		}
 		setIsPlaying(true);
 	}, []);
 
-	/** Мгновенный переход к конкретной позиции в очереди по индексу */
 	const playQueueIndex = useCallback((targetIndex) => {
 		const { items, currentIndex } = queueStateRef.current;
 		if (targetIndex < 0 || targetIndex >= items.length) return;
@@ -296,7 +395,6 @@ export function PlayerProvider({ children }) {
 		setIsPlaying(true);
 	}, []);
 
-	/** Вставляет трек следующим сразу после текущего (`Play Next`) */
 	const playTrackNext = useCallback(
 		(track) => {
 			if (!track) return;
@@ -315,7 +413,6 @@ export function PlayerProvider({ children }) {
 		[showQueueNotice],
 	);
 
-	/** Добавляет трек в конец очереди (`Add to Queue`) */
 	const enqueueTrack = useCallback(
 		(track) => {
 			if (!track) return;
@@ -334,7 +431,6 @@ export function PlayerProvider({ children }) {
 		[showQueueNotice],
 	);
 
-	/** Меняет порядок предстоящих треков в блоке «Далее» */
 	const moveQueueItem = useCallback((fromUpcomingIdx, toUpcomingIdx) => {
 		setQueueState((prev) => ({
 			...prev,
@@ -347,7 +443,6 @@ export function PlayerProvider({ children }) {
 		}));
 	}, []);
 
-	/** Удаляет слот очереди по его уникальному `uid` */
 	const removeFromQueue = useCallback(
 		(targetUid) => {
 			const prev = queueStateRef.current;
@@ -361,7 +456,6 @@ export function PlayerProvider({ children }) {
 		[resetFullscreen],
 	);
 
-	/** Очищает все предстоящие треки, оставляя текущий и историю */
 	const clearUpcomingQueue = useCallback(() => {
 		setQueueState((prev) => ({
 			...prev,
@@ -369,7 +463,10 @@ export function PlayerProvider({ children }) {
 		}));
 	}, []);
 
-	/** Переключает Play / Pause */
+	const pausePlayback = useCallback(() => {
+		setIsPlaying(false);
+	}, []);
+
 	const togglePlay = useCallback(() => {
 		const { items, currentIndex } = queueStateRef.current;
 		if (currentIndex < 0 && items.length > 0) {
@@ -397,7 +494,6 @@ export function PlayerProvider({ children }) {
 		setIsPlaying((prev) => !prev);
 	}, [showQueueNotice]);
 
-	/** Переход к следующему треку по очереди */
 	const nextTrack = useCallback((autoAdvanced = false) => {
 		if (!autoAdvanced) {
 			triggerOsHaptic("light");
@@ -410,17 +506,18 @@ export function PlayerProvider({ children }) {
 		});
 
 		if (outcome.action === "restart") {
+			playReporterRef.current?.completeRepeatCycle();
 			restartRef.current(true);
 			setIsPlaying(true);
 		} else if (outcome.action === "select") {
 			setQueueState((prev) => ({ ...prev, currentIndex: outcome.index }));
 			setIsPlaying(true);
 		} else if (outcome.action === "stop") {
+			playReporterRef.current?.flush();
 			setIsPlaying(false);
 		}
 	}, []);
 
-	/** Возврат к 00:00 (> 3 с) или переход к предыдущему слоту очереди */
 	const prevTrack = useCallback(() => {
 		triggerOsHaptic("light");
 		const outcome = pickPrevQueueOutcome({
@@ -440,8 +537,13 @@ export function PlayerProvider({ children }) {
 	}, []);
 
 	const handleTrackEnded = useCallback(() => {
+		playReporterRef.current?.flush();
 		nextTrack(true);
 	}, [nextTrack]);
+
+	const handleRepeatLoop = useCallback(() => {
+		playReporterRef.current?.completeRepeatCycle();
+	}, []);
 
 	const currentTrackId = currentTrack?.id ?? null;
 	const currentTrackIsLocal = Boolean(currentTrack?.is_local);
@@ -456,7 +558,6 @@ export function PlayerProvider({ children }) {
 	const isAudioLoading =
 		currentTrackIsLocal && !currentTrackHasAudioUrl && !isCurrentLocalAudioMissing;
 
-	// Ленивая подгрузка аудио текущего локального трека и предзагрузка следующего из IndexedDB
 	useEffect(() => {
 		let cancelled = false;
 
@@ -531,8 +632,10 @@ export function PlayerProvider({ children }) {
 		initialTrackId,
 		initialPositionMs: initialSession.positionMs,
 		onEnded: handleTrackEnded,
+		onRepeatLoop: handleRepeatLoop,
 		onDurationDetected: handleDurationDetected,
 		onPlayStateSync: setIsPlaying,
+		onAudioError: handleServerAudioError,
 	});
 
 	useEffect(() => {
@@ -546,33 +649,77 @@ export function PlayerProvider({ children }) {
 		currentTimeRef.current = currentTimeMs;
 		durationRef.current = durationMs;
 		restartRef.current = restart;
+		lyricsByTrackRef.current = lyricsByTrack;
+		reportPlayHandlerRef.current = reportPlay;
 	});
 
-	// Сохранение сессии плеера (очередь, активный трек, позиция, shuffle/repeat/crossfade)
-	const persistSessionNow = useCallback(() => {
-		writeStoredPlayerSession({
-			queue: queueStateRef.current.items,
-			currentIndex: queueStateRef.current.currentIndex,
-			positionMs: currentTimeRef.current,
-			isShuffle: isShuffleRef.current,
-			repeatMode: repeatModeRef.current,
-			crossfadeSec: crossfadeSecRef.current,
+	// Инициализируем репортер прослушиваний после монтирования и отправляем остаток при размонтировании
+	useEffect(() => {
+		playReporterRef.current = createPlayReporter({
+			onReport: (trackId, msListened, options) => {
+				reportPlayHandlerRef.current?.(trackId, msListened, options);
+			},
 		});
+		return () => {
+			playReporterRef.current?.flush({ keepalive: true });
+			playReporterRef.current = null;
+		};
 	}, []);
+
+	// Учёт реального времени прослушивания серверных треков (`POST /api/v1/tracks/{id}/plays`)
+	useEffect(() => {
+		if (!isLiveMode || !isAuthenticated) return;
+		playReporterRef.current?.syncPlayback({
+			trackId: currentTrackId,
+			isLocal: currentTrackIsLocal,
+			isPlaying,
+		});
+	}, [isLiveMode, isAuthenticated, currentTrackId, currentTrackIsLocal, isPlaying]);
+
+	// Предзагрузка текста активного трека, если открыта панель lyrics
+	useEffect(() => {
+		if (!isLiveMode || !isAuthenticated || !isFullscreenOpen || fullscreenPane !== "lyrics") {
+			return;
+		}
+		if (currentTrack && !currentTrack.is_local && currentTrack.lyrics_languages?.length > 0) {
+			void loadTrackLyrics(currentTrack);
+		}
+	}, [isLiveMode, isAuthenticated, isFullscreenOpen, fullscreenPane, currentTrack, loadTrackLyrics]);
+
+	const persistSessionNow = useCallback(() => {
+		if (isLiveMode && !isAuthenticated) return;
+		writeStoredPlayerSession(
+			{
+				queue: queueStateRef.current.items,
+				currentIndex: queueStateRef.current.currentIndex,
+				positionMs: currentTimeRef.current,
+				isShuffle: isShuffleRef.current,
+				repeatMode: repeatModeRef.current,
+				crossfadeSec: crossfadeSecRef.current,
+			},
+			userId,
+			isLiveMode,
+		);
+	}, [userId, isLiveMode, isAuthenticated]);
 
 	useEffect(() => {
 		persistSessionNow();
 	}, [queueState, isShuffle, repeatMode, crossfadeSec, isPlaying, persistSessionNow]);
 
 	useEffect(() => {
-		if (!isPlaying) return;
+		if (!isPlaying) return undefined;
 		const timer = setInterval(persistSessionNow, SESSION_SAVE_INTERVAL_MS);
 		return () => clearInterval(timer);
 	}, [isPlaying, persistSessionNow]);
 
 	useEffect(() => {
-		if (typeof window === "undefined") return;
-		const onPageHide = () => persistSessionNow();
+		if (typeof window === "undefined") return undefined;
+		const onPageHide = () => {
+			persistSessionNow();
+			if (isLiveMode && isAuthenticated) {
+				playReporterRef.current?.flush({ keepalive: true });
+			}
+		};
 		const onVisibilityChange = () => {
 			if (document.hidden) persistSessionNow();
 		};
@@ -582,16 +729,16 @@ export function PlayerProvider({ children }) {
 			window.removeEventListener("pagehide", onPageHide);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 		};
-	}, [persistSessionNow]);
+	}, [persistSessionNow, isLiveMode, isAuthenticated]);
 
-	// Фиксируем трек в «Recently Played» после 1.5 с реального воспроизведения (не засоряем при быстром перелистывании)
+	// Локальная история для Demo-режима
 	useEffect(() => {
-		if (!isPlaying || !currentTrackId) return;
+		if (isLiveMode || !isPlaying || !currentTrackId) return undefined;
 		const timer = setTimeout(() => {
 			setRecentlyPlayedIds((prev) => recordRecentlyPlayed(prev, currentTrackId));
 		}, RECENT_RECORD_DELAY_MS);
 		return () => clearTimeout(timer);
-	}, [isPlaying, currentTrackId]);
+	}, [isLiveMode, isPlaying, currentTrackId]);
 
 	const seekToRatio = useCallback(
 		(ratio) => {
@@ -716,6 +863,8 @@ export function PlayerProvider({ children }) {
 		[removeTrackFromPlaylists],
 	);
 
+	const baseTracks = isLiveMode ? serverCatalog.tracks : MOCK_TRACKS;
+
 	const {
 		localTracks,
 		catalogTracks,
@@ -727,6 +876,7 @@ export function PlayerProvider({ children }) {
 		editLocalTrack,
 		removeLocalTrack,
 	} = useLocalTrackManager({
+		baseTracks,
 		onLocalTracksSync: syncLocalQueue,
 		onPlayCreated: playTrack,
 		onTrackUpdated: handleLocalTrackUpdated,
@@ -734,16 +884,18 @@ export function PlayerProvider({ children }) {
 		onNotice: showQueueNotice,
 	});
 
-	/** Включает указанный трек (если ещё не активен) и сразу открывает экран текста */
 	const openTrackLyrics = useCallback(
 		(track, nextQueue = null) => {
 			if (!track) return;
 			if (currentTrackRef.current?.id !== track.id) {
 				playTrack(track, nextQueue);
 			}
+			if (isLiveMode && !track.is_local) {
+				void loadTrackLyrics(track);
+			}
 			openFullscreen("lyrics");
 		},
-		[openFullscreen, playTrack],
+		[openFullscreen, playTrack, isLiveMode, loadTrackLyrics],
 	);
 
 	useSystemIntegration({
@@ -769,16 +921,42 @@ export function PlayerProvider({ children }) {
 		toggleFullscreen,
 	});
 
+	const effectiveRecentlyPlayedIds = useMemo(() => {
+		if (!isLiveMode) return recentlyPlayedIds;
+		const seen = new Set();
+		const ids = [];
+		for (const item of serverCatalog.historyItems) {
+			const id = item?.track?.id;
+			if (!id || seen.has(id)) continue;
+			seen.add(id);
+			ids.push(id);
+		}
+		return ids;
+	}, [isLiveMode, recentlyPlayedIds, serverCatalog.historyItems]);
+
 	const libraryStateValue = useMemo(
 		() => ({
 			localTracks,
 			catalogTracks,
+			serverAlbums: serverCatalog.albums,
+			hasMoreAlbums: Boolean(serverCatalog.albumsNextCursor),
+			historyItems: serverCatalog.historyItems,
+			isCatalogLoading: serverCatalog.isLoading,
+			catalogError: serverCatalog.error,
 			likedIds,
-			recentlyPlayedIds,
+			recentlyPlayedIds: effectiveRecentlyPlayedIds,
 			playlists,
 			lyricsByTrack,
 		}),
-		[localTracks, catalogTracks, likedIds, recentlyPlayedIds, playlists, lyricsByTrack],
+		[
+			localTracks,
+			catalogTracks,
+			serverCatalog,
+			likedIds,
+			effectiveRecentlyPlayedIds,
+			playlists,
+			lyricsByTrack,
+		],
 	);
 
 	const playbackStateValue = useMemo(
@@ -849,6 +1027,7 @@ export function PlayerProvider({ children }) {
 			moveQueueItem,
 			removeFromQueue,
 			clearUpcomingQueue,
+			pausePlayback,
 			togglePlay,
 			nextTrack,
 			prevTrack,
@@ -879,6 +1058,9 @@ export function PlayerProvider({ children }) {
 			toggleShowLyrics,
 			toggleQueuePane,
 			setFullscreenPane,
+			loadTrackLyrics,
+			loadMoreAlbums,
+			refreshCatalog,
 		}),
 		[
 			playTrack,
@@ -889,6 +1071,7 @@ export function PlayerProvider({ children }) {
 			moveQueueItem,
 			removeFromQueue,
 			clearUpcomingQueue,
+			pausePlayback,
 			togglePlay,
 			nextTrack,
 			prevTrack,
@@ -919,6 +1102,9 @@ export function PlayerProvider({ children }) {
 			toggleShowLyrics,
 			toggleQueuePane,
 			setFullscreenPane,
+			loadTrackLyrics,
+			loadMoreAlbums,
+			refreshCatalog,
 		],
 	);
 
@@ -934,5 +1120,26 @@ export function PlayerProvider({ children }) {
 				</PlaybackStateContext.Provider>
 			</LibraryStateContext.Provider>
 		</PlayerActionsContext.Provider>
+	);
+}
+
+export function PlayerProvider({ children }) {
+	const { user, isLiveMode, isAuthenticated } = useAuth();
+	const effectiveLive = isLiveMode && !IS_MOCK_API_MODE;
+	const sessionKey = effectiveLive
+		? isAuthenticated && user?.id
+			? `live:${user.id}`
+			: "live:guest"
+		: "demo";
+
+	return (
+		<PlayerSessionProvider
+			key={sessionKey}
+			userId={user?.id ?? null}
+			isLiveMode={effectiveLive}
+			isAuthenticated={isAuthenticated}
+		>
+			{children}
+		</PlayerSessionProvider>
 	);
 }

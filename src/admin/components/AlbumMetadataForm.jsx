@@ -2,6 +2,7 @@
 // Форма редактирования метаданных альбома в студии (`AlbumMetadataForm`)
 // ============================================================================
 import { useState } from "react";
+import { IS_MOCK_ADMIN_MODE } from "../../api/adminApi.js";
 import { ALBUM_TYPES } from "../utils/albumHelpers.js";
 
 function AlbumMetadataForm({ album, allArtists, onSave, onError }) {
@@ -12,6 +13,7 @@ function AlbumMetadataForm({ album, allArtists, onSave, onError }) {
 		() => album.artists?.map((a) => a.id) ?? [],
 	);
 	const [isSaving, setIsSaving] = useState(false);
+	const hasExistingReleaseDate = Boolean(album.release_date);
 
 	// Сохраняем минимум одного выбранного артиста (требование OpenAPI для альбома)
 	const toggleAlbumArtist = (id) => {
@@ -26,13 +28,18 @@ function AlbumMetadataForm({ album, allArtists, onSave, onError }) {
 
 	const handleSubmit = async (e) => {
 		e.preventDefault();
+		const trimmedDate = releaseDate.trim();
+		if (!IS_MOCK_ADMIN_MODE && hasExistingReleaseDate && !trimmedDate) {
+			onError?.("Сервер не поддерживает очистку уже заданной даты релиза (PATCH сохранит старую дату). Укажите дату.");
+			return;
+		}
 		setIsSaving(true);
 		onError?.(null);
 		try {
 			await onSave({
 				title: title.trim(),
 				type,
-				release_date: releaseDate || undefined,
+				release_date: trimmedDate || undefined,
 				artist_ids: artistIds,
 			});
 		} catch (err) {
@@ -76,6 +83,11 @@ function AlbumMetadataForm({ album, allArtists, onSave, onError }) {
 					value={releaseDate}
 					onChange={(e) => setReleaseDate(e.target.value)}
 				/>
+				{!IS_MOCK_ADMIN_MODE && hasExistingReleaseDate && (
+					<span className="admin-text-muted">
+						Заданную дату можно изменить на другую (полная очистка через PATCH не поддерживается сервером).
+					</span>
+				)}
 			</div>
 			<div className="admin-field">
 				<label>Artists</label>

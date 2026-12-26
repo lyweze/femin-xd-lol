@@ -101,6 +101,7 @@ function seedAlbums(createdAt) {
 				: idx === 1
 					? "2027-01-15T00:00:00.000Z"
 					: null,
+		label: null,
 		created_at: createdAt,
 		updated_at: createdAt,
 	}));
@@ -131,7 +132,7 @@ function seedTracks(albums, createdAt) {
 						? [{ kind: "source", format: "flac", bitrate_kbps: null, size_bytes: 34_812_900 }]
 						: [
 								{ kind: "source", format: "flac", bitrate_kbps: 1024, size_bytes: 28_401_220 },
-								{ kind: "stream", format: "opus", bitrate_kbps: 192, size_bytes: 4_620_410 },
+								{ kind: "stream", format: "mp3", bitrate_kbps: 192, size_bytes: 4_620_410 },
 							],
 				lyrics_languages: getLocalTrackLyrics(t.id).map((l) => l.language),
 				created_at: createdAt,
@@ -272,7 +273,7 @@ export function createAdminMockApi(AdminApiError) {
 		}
 	}
 
-	/** Эмулирует транскодинг исходного аудиофайла в opus (2.6 с) */
+	/** Эмулирует транскодинг исходного аудиофайла в MP3 192 кбит/с (2.6 с) */
 	function scheduleMockWorker(trackId, sourceFormat = "flac", sizeBytes = 24_000_000) {
 		setTimeout(() => {
 			const track = state.tracks.find((t) => t.id === trackId);
@@ -284,7 +285,7 @@ export function createAdminMockApi(AdminApiError) {
 				{ kind: "source", format: sourceFormat, bitrate_kbps: 1024, size_bytes: sizeBytes },
 				{
 					kind: "stream",
-					format: "opus",
+					format: "mp3",
 					bitrate_kbps: 192,
 					size_bytes: Math.max(1_200_000, Math.round(sizeBytes * 0.16)),
 				},
@@ -408,6 +409,7 @@ export function createAdminMockApi(AdminApiError) {
 				artists,
 				track_count: 0,
 				published_at: null,
+				label: null,
 				created_at: ts,
 				updated_at: ts,
 			};
@@ -556,13 +558,21 @@ export function createAdminMockApi(AdminApiError) {
 			if (!album) fail(422, "VALIDATION_ERROR", "Target album does not exist.");
 			const title = requireBoundedName(body?.title, "Track title");
 			const artists = resolveTrackArtists(body?.artists);
+			const discNo = Math.max(1, Number(body?.disc_no) || 1);
+			const trackNo = Math.max(1, Number(body?.track_no) || 1);
+			const positionTaken = state.tracks.some(
+				(t) => t.album_id === album.id && t.disc_no === discNo && t.track_no === trackNo,
+			);
+			if (positionTaken) {
+				fail(422, "VALIDATION_ERROR", `position ${discNo}-${trackNo} is already taken`);
+			}
 			const ts = nowIso();
 			const track = {
 				id: makeUuid(),
 				album_id: album.id,
 				title,
-				disc_no: Math.max(1, Number(body?.disc_no) || 1),
-				track_no: Math.max(1, Number(body?.track_no) || 1),
+				disc_no: discNo,
+				track_no: trackNo,
 				duration_ms: null,
 				explicit: Boolean(body?.explicit),
 				status: "draft",
@@ -631,6 +641,10 @@ export function createAdminMockApi(AdminApiError) {
 		async reprocessTrack(trackId) {
 			await delay(200);
 			const track = findOrFail(state.tracks, trackId, "Track");
+			const album = state.albums.find((a) => a.id === track.album_id);
+			if (album?.published_at) {
+				fail(409, "CONFLICT", "album is published");
+			}
 			if (track.status === "processing") {
 				fail(409, "CONFLICT", "Track is already processing.");
 			}

@@ -1,6 +1,7 @@
 // ============================================================================
-// Модальное окно локальной смены имени аккаунта (`AccountEditModal`)
-// Использует общую оболочку `ModalDialog` с порталом в `document.body`.
+// Модальное окно профиля (`AccountEditModal`)
+// В Demo-режиме позволяет менять локальное имя пользователя;
+// В Live-режиме показывает реальные данные учётной записи и управление сессиями.
 // ============================================================================
 import { useState } from "react";
 import { useAuth } from "../../context/authContext.js";
@@ -8,7 +9,7 @@ import { getAccountSummary } from "../../utils/format.js";
 import ModalDialog from "../shared/modal-dialog/ModalDialog.jsx";
 import "./AccountEditModal.css";
 
-function AccountEditForm({ user, isAdmin, onSave, onClose }) {
+function LocalAccountForm({ user, isAdmin, onSave, onClose }) {
 	const [draftName, setDraftName] = useState(user?.username ?? "User");
 	const cleanDraft = draftName.trim();
 	const previewSummary = getAccountSummary(
@@ -72,20 +73,112 @@ function AccountEditForm({ user, isAdmin, onSave, onClose }) {
 	);
 }
 
+function LiveAccountDialog({ user, isAdmin, onLogout, onLogoutAll, onClose }) {
+	const [pendingAction, setPendingAction] = useState(null); // "one" | "all" | null
+	const [error, setError] = useState("");
+	const summary = getAccountSummary(user, isAdmin);
+
+	const runLogout = async (allDevices) => {
+		setPendingAction(allDevices ? "all" : "one");
+		setError("");
+		try {
+			await (allDevices ? onLogoutAll() : onLogout());
+			onClose();
+		} catch {
+			setError("Не удалось завершить сеанс. Проверьте подключение к серверу.");
+		} finally {
+			setPendingAction(null);
+		}
+	};
+
+	return (
+		<ModalDialog
+			isOpen
+			title="Account & Session"
+			ariaLabel="Account and active session"
+			maxWidth={420}
+			onClose={onClose}
+			cancelLabel="Close"
+		>
+			<div className="acc-modal-preview">
+				<div className="acc-modal-avatar" aria-hidden="true">
+					<span>{summary.initialLetter}</span>
+				</div>
+				<div className="acc-modal-meta">
+					<span className="acc-modal-name-preview">{user?.username || "User"}</span>
+					<span className="acc-modal-role">{summary.subtitle}</span>
+				</div>
+			</div>
+
+			<div className="acc-modal-details">
+				<div className="acc-modal-detail-row">
+					<span>EMAIL</span>
+					<strong>{user?.email}</strong>
+				</div>
+				<div className="acc-modal-detail-row">
+					<span>ROLE</span>
+					<strong>{(user?.role || "user").toUpperCase()}</strong>
+				</div>
+			</div>
+
+			{error && (
+				<p className="acc-modal-error" role="alert">
+					{error}
+				</p>
+			)}
+
+			<div className="acc-modal-session-actions">
+				<button
+					type="button"
+					className="acc-modal-session-btn"
+					disabled={Boolean(pendingAction)}
+					onClick={() => void runLogout(false)}
+				>
+					{pendingAction === "one" ? "Signing out…" : "Sign out"}
+				</button>
+				<button
+					type="button"
+					className="acc-modal-session-btn is-danger"
+					disabled={Boolean(pendingAction)}
+					onClick={() => void runLogout(true)}
+				>
+					{pendingAction === "all" ? "Signing out…" : "Sign out all devices"}
+				</button>
+			</div>
+		</ModalDialog>
+	);
+}
+
 function AccountEditModal() {
 	const {
 		user,
+		isLiveMode,
 		isAdmin,
 		isAccountModalOpen,
 		updateUsername,
+		logout,
+		logoutAll,
 		closeAccountModal,
 	} = useAuth();
 
-	if (!isAccountModalOpen) return null;
+	if (!isAccountModalOpen || !user) return null;
+
+	if (isLiveMode) {
+		return (
+			<LiveAccountDialog
+				key={user.id}
+				user={user}
+				isAdmin={isAdmin}
+				onLogout={logout}
+				onLogoutAll={logoutAll}
+				onClose={closeAccountModal}
+			/>
+		);
+	}
 
 	return (
-		<AccountEditForm
-			key={user?.username || "User"}
+		<LocalAccountForm
+			key={user.username || "User"}
 			user={user}
 			isAdmin={isAdmin}
 			onSave={updateUsername}

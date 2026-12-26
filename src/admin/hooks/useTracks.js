@@ -3,6 +3,7 @@
 // ============================================================================
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { adminApi } from "../../api/adminApi.js";
+import { emitCatalogChanged } from "../../services/catalogSync.js";
 import { useCursorList } from "./useCursorList.js";
 
 const WORKER_POLL_INTERVAL_MS = 3500;
@@ -35,13 +36,20 @@ export function useTracks(initialFilters = {}) {
 			const settled = await Promise.allSettled(ids.map((id) => adminApi.getTrack(id)));
 			if (cancelled) return;
 			const updatedById = new Map();
+			let finishedProcessing = false;
 			for (const res of settled) {
 				if (res.status === "fulfilled" && res.value?.track) {
 					updatedById.set(res.value.track.id, res.value.track);
+					if (res.value.track.status !== "processing") {
+						finishedProcessing = true;
+					}
 				}
 			}
 			if (updatedById.size > 0) {
 				setItems((prev) => prev.map((t) => updatedById.get(t.id) ?? t));
+			}
+			if (finishedProcessing) {
+				emitCatalogChanged({ scope: "track", action: "status" });
 			}
 		}, WORKER_POLL_INTERVAL_MS);
 

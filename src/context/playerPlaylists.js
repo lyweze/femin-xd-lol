@@ -11,6 +11,10 @@ import { readStorageJson, writeStorageJson } from "../utils/storage.js";
 
 export const PLAYLISTS_STORAGE_KEY = "matte_obsidian_user_playlists";
 
+export function getPlaylistsStorageKey(userId = null, isLiveMode = false) {
+	return isLiveMode && userId ? `${PLAYLISTS_STORAGE_KEY}:${userId}` : PLAYLISTS_STORAGE_KEY;
+}
+
 function isValidPlaylistList(value) {
 	return (
 		Array.isArray(value) &&
@@ -28,12 +32,15 @@ function isValidPlaylistList(value) {
  * Читает сохранённые плейлисты из `localStorage`, разворачивая компактные обложки,
  * либо клонирует стартовый `MOCK_PLAYLISTS`.
  */
-export function readStoredPlaylists() {
-	const fallback = MOCK_PLAYLISTS.map((pl) => ({
-		...pl,
-		track_ids: [...(pl.track_ids ?? [])],
-	}));
-	const stored = readStorageJson(PLAYLISTS_STORAGE_KEY, fallback, isValidPlaylistList);
+export function readStoredPlaylists(userId = null, isLiveMode = false) {
+	const fallback = isLiveMode
+		? []
+		: MOCK_PLAYLISTS.map((pl) => ({
+				...pl,
+				track_ids: [...(pl.track_ids ?? [])],
+			}));
+	const storageKey = getPlaylistsStorageKey(userId, isLiveMode);
+	const stored = readStorageJson(storageKey, fallback, isValidPlaylistList);
 	return stored.map((pl) => ({
 		...pl,
 		cover: expandCover(pl.cover),
@@ -67,9 +74,14 @@ export function serializePlaylistsForStorage(playlists, idbCoverIds = null) {
 /**
  * Сохраняет актуальный список пользовательских плейлистов в `localStorage`.
  */
-export function writeStoredPlaylists(playlists, idbCoverIds = null) {
+export function writeStoredPlaylists(
+	playlists,
+	idbCoverIds = null,
+	userId = null,
+	isLiveMode = false,
+) {
 	writeStorageJson(
-		PLAYLISTS_STORAGE_KEY,
+		getPlaylistsStorageKey(userId, isLiveMode),
 		serializePlaylistsForStorage(playlists, idbCoverIds),
 	);
 }

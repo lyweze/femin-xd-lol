@@ -1,10 +1,10 @@
 // ============================================================================
 // Детальная страница альбома, плейлиста или Избранного (`PlaylistPage`)
-// Для пользовательских плейлистов поддерживает редактирование обложки, названия,
-// описания, состава/порядка треков и удаление через `PlaylistEditModal`.
+// В Live-режиме загружает альбомы через `GET /api/v1/albums/{id}` и обновляется по `catalogSync`.
 // ============================================================================
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { useLiveResource } from "../../../hooks/useLiveResource.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
 import { formatTotalDuration, formatTrackCount } from "../../../utils/format.js";
@@ -45,13 +45,29 @@ function PlaylistPage({ kind = "playlist" }) {
 	const { durationOverrides } = usePlaybackState();
 	const { playQueue, updatePlaylist, deletePlaylist } = usePlayerActions();
 
-	const collection = useMemo(
-		() =>
-			kind === "album"
-				? musicApi.getAlbum(id)
-				: musicApi.getPlaylist(id, likedIds, playlists, catalogTracks),
-		[kind, id, likedIds, playlists, catalogTracks],
+	const isLiveAlbum = kind === "album" && musicApi.isLiveMode;
+	const fetchLiveAlbum = useCallback(
+		(signal) => musicApi.fetchAlbum(id, { signal }),
+		[id],
 	);
+	const { data: liveAlbum, isLoading: isLoadingAlbum } = useLiveResource(
+		id,
+		fetchLiveAlbum,
+		{
+			enabled: isLiveAlbum,
+			shouldRefreshOnEvent: (event) =>
+				!event?.id || event.id === id || event.scope !== "album",
+		},
+	);
+
+	const demoOrPlaylistCollection = useMemo(() => {
+		if (isLiveAlbum) return null;
+		return kind === "album"
+			? musicApi.getAlbum(id)
+			: musicApi.getPlaylist(id, likedIds, playlists, catalogTracks);
+	}, [isLiveAlbum, kind, id, likedIds, playlists, catalogTracks]);
+
+	const collection = isLiveAlbum ? liveAlbum : demoOrPlaylistCollection;
 
 	const tracks = useMemo(() => collection?.tracks ?? [], [collection]);
 	const hasMultipleDiscs = tracks.some((t) => (t.disc_no || 1) > 1);
@@ -59,6 +75,16 @@ function PlaylistPage({ kind = "playlist" }) {
 		() => groupTracksByDisc(tracks, hasMultipleDiscs),
 		[hasMultipleDiscs, tracks],
 	);
+
+	if (isLoadingAlbum) {
+		return (
+			<div className="page-scroll playlist-page" ref={scrollRef}>
+				<div className="collection-empty">
+					<p className="collection-empty-hint">Loading album…</p>
+				</div>
+			</div>
+		);
+	}
 
 	if (!collection) {
 		return (

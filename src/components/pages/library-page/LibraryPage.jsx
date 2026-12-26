@@ -1,11 +1,12 @@
 // ============================================================================
 // Медиатека пользователя (`LibraryPage`): альбомы/плейлисты, артисты и лайки
 // ============================================================================
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { useLocalStorageStats } from "../../../hooks/useLocalStorageStats.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
+import { playerApi } from "../../../api/playerApi.js";
 import { useLibraryState, usePlayerActions } from "../../../context/playerContexts.js";
 import { formatBytes, formatTrackCount } from "../../../utils/format.js";
 import ArtistCard from "../../shared/artist-card/ArtistCard.jsx";
@@ -29,8 +30,9 @@ function LibraryPage() {
 	const scrollRef = useVerticalScroll();
 	const outletCtx = useOutletContext();
 
-	const { likedIds, playlists, localTracks, catalogTracks } = useLibraryState();
+	const { likedIds, playlists, localTracks, catalogTracks, serverAlbums } = useLibraryState();
 	const { openTrackUploader } = usePlayerActions();
+	const [extraTracksById, setExtraTracksById] = useState({});
 
 	const localTracksTrigger = useMemo(
 		() =>
@@ -51,24 +53,64 @@ function LibraryPage() {
 		return Math.min(100, Math.max(pct > 0 ? 1 : 0, Math.round(pct * 10) / 10));
 	}, [storageStats]);
 
+	const mergedKnownTracks = useMemo(() => {
+		const map = new Map(catalogTracks.map((t) => [t.id, t]));
+		for (const track of Object.values(extraTracksById)) {
+			if (track?.id && !map.has(track.id)) {
+				map.set(track.id, track);
+			}
+		}
+		return Array.from(map.values());
+	}, [catalogTracks, extraTracksById]);
+
+	const missingLikedIdsKey = useMemo(() => {
+		if (!musicApi.isLiveMode) return "";
+		const knownIds = new Set(mergedKnownTracks.map((t) => t.id));
+		return likedIds.filter((id) => !knownIds.has(id)).join(",");
+	}, [likedIds, mergedKnownTracks]);
+
+	// Дозагружаем лайкнутые серверные треки, если их альбом не попал на первую страницу каталога
+	useEffect(() => {
+		if (!musicApi.isLiveMode || !missingLikedIdsKey) return undefined;
+		const controller = new AbortController();
+		const ids = missingLikedIdsKey.split(",");
+
+		Promise.allSettled(
+			ids.map((id) => playerApi.getTrack(id, { signal: controller.signal })),
+		).then((results) => {
+			if (controller.signal.aborted) return;
+			const resolved = {};
+			for (const res of results) {
+				if (res.status === "fulfilled" && res.value?.track?.id) {
+					resolved[res.value.track.id] = res.value.track;
+				}
+			}
+			if (Object.keys(resolved).length > 0) {
+				setExtraTracksById((prev) => ({ ...prev, ...resolved }));
+			}
+		});
+
+		return () => controller.abort();
+	}, [missingLikedIdsKey]);
+
 	const collections = useMemo(() => {
 		const favourites = musicApi.getPlaylist(
 			"favourites",
 			likedIds,
 			playlists,
-			catalogTracks,
+			mergedKnownTracks,
 		);
-		return [favourites, ...musicApi.getAlbums(), ...playlists].filter(Boolean);
-	}, [likedIds, playlists, catalogTracks]);
+		return [favourites, ...musicApi.getAlbums(serverAlbums), ...playlists].filter(Boolean);
+	}, [likedIds, playlists, mergedKnownTracks, serverAlbums]);
 
 	const likedTracks = useMemo(() => {
 		const likedSet = new Set(likedIds);
-		return catalogTracks.filter((t) => likedSet.has(t.id));
-	}, [likedIds, catalogTracks]);
+		return mergedKnownTracks.filter((t) => likedSet.has(t.id));
+	}, [likedIds, mergedKnownTracks]);
 
 	const artists = useMemo(
-		() => musicApi.getArtists(catalogTracks),
-		[catalogTracks],
+		() => musicApi.getArtists(mergedKnownTracks, serverAlbums),
+		[mergedKnownTracks, serverAlbums],
 	);
 
 	const setTab = (tabId) => {
@@ -146,13 +188,18 @@ function LibraryPage() {
 						</div>
 					)}
 
-					{activeTab === "artists" && (
-						<div className="artists-grid">
-							{artists.map((artist) => (
-								<ArtistCard key={artist.id} artist={artist} fluid />
-							))}
-						</div>
-					)}
+					{activeTab === "artists" &&
+						(artists.length === 0 ? (
+							<p className="library-empty-hint">
+								No artists in your library yet.
+							</p>
+						) : (
+							<div className="artists-grid">
+								{artists.map((artist) => (
+									<ArtistCard key={artist.id} artist={artist} fluid />
+								))}
+							</div>
+						))}
 
 					{activeTab === "liked" &&
 						(likedTracks.length === 0 ? (

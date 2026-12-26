@@ -3,6 +3,7 @@
 // ============================================================================
 import { useState } from "react";
 import { useAuth } from "../../context/authContext.js";
+import LoadMoreToolbar from "../components/LoadMoreToolbar.jsx";
 import { useActionError } from "../hooks/useActionError.js";
 import { useUsers } from "../hooks/useUsers.js";
 
@@ -210,18 +211,11 @@ function UsersPage() {
 				</table>
 			</div>
 
-			{hasMore && (
-				<div className="admin-toolbar">
-					<button
-						type="button"
-						className="admin-btn admin-btn-ghost"
-						disabled={isLoading}
-						onClick={loadMore}
-					>
-						Load More
-					</button>
-				</div>
-			)}
+			<LoadMoreToolbar
+				hasMore={hasMore}
+				isLoading={isLoading}
+				onLoadMore={loadMore}
+			/>
 		</div>
 	);
 }

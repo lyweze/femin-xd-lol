@@ -6,6 +6,7 @@ x-backend: &backend
     FEMIN_DB_MASTER_DSN: postgres://femin:femin@postgres:5432/femin?sslmode=disable
     FEMIN_DB_REPLICA_DSN: postgres://femin:femin@postgres:5432/femin?sslmode=disable
     FEMIN_VALKEY_ADDRESS: valkey:6379
+    FEMIN_HTTP_SERVER_CLIENT_IP_HEADER: X-Real-IP
     FEMIN_SESSION_COOKIE_SECURE: "false"
     FEMIN_AUDIO_DIR: /data/audio
     FEMIN_IMAGE_DIR: /data/images

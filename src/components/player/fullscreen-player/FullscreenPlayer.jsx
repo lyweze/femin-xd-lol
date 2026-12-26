@@ -13,6 +13,7 @@ import {
 import { useSwipeToDismiss } from "../../../hooks/useSwipeToDismiss.js";
 import { musicApi } from "../../../api/musicApi.js";
 import { handleCoverError } from "../../../utils/cover.js";
+import { hasTrackLyrics } from "../../../utils/lrc.js";
 import AmbientBackdrop from "../../shared/ambient-backdrop/AmbientBackdrop.jsx";
 import ArtistLinks from "../../shared/artist-links/ArtistLinks.jsx";
 import {
@@ -48,12 +49,21 @@ function FullscreenPlayerContent({ isMobile }) {
 		toggleLike,
 		setVolume,
 		toggleMute,
+		loadTrackLyrics,
 	} = usePlayerActions();
 
 	const lyricsItems = useMemo(() => {
 		if (!currentTrack) return [];
-		return lyricsByTrack?.[currentTrack.id] ?? musicApi.getTrackLyrics(currentTrack.id);
+		const cached = lyricsByTrack?.[currentTrack.id];
+		if (cached?.length) return cached;
+		return musicApi.isLiveMode ? [] : musicApi.getTrackLyrics(currentTrack.id);
 	}, [currentTrack, lyricsByTrack]);
+
+	const availableLanguages = useMemo(() => {
+		const fromTrack = currentTrack?.is_local ? [] : (currentTrack?.lyrics_languages ?? []);
+		if (fromTrack.length > 0) return fromTrack;
+		return lyricsItems.map((item) => item.language);
+	}, [currentTrack, lyricsItems]);
 
 	// Запоминаем выбор языка вместе с trackId, чтобы при смене трека выбор сбрасывался сам
 	const [langSelection, setLangSelection] = useState(null);
@@ -101,22 +111,23 @@ function FullscreenPlayerContent({ isMobile }) {
 	});
 
 	const activeLang = useMemo(() => {
-		if (lyricsItems.length === 0) return "";
 		if (
 			langSelection?.trackId === currentTrack?.id &&
-			lyricsItems.some((item) => item.language === langSelection.lang)
+			availableLanguages.includes(langSelection.lang)
 		) {
 			return langSelection.lang;
 		}
-		return lyricsItems[0].language;
-	}, [lyricsItems, langSelection, currentTrack?.id]);
+		return availableLanguages[0] || lyricsItems[0]?.language || "";
+	}, [availableLanguages, lyricsItems, langSelection, currentTrack?.id]);
 
 	const activeLyrics =
 		lyricsItems.find((item) => item.language === activeLang) ??
 		lyricsItems[0] ??
 		null;
 
-	const hasLyrics = Boolean(activeLyrics && activeLyrics.lines?.length > 0);
+	const hasLyrics = hasTrackLyrics(currentTrack, lyricsByTrack);
+	const isLyricsLoading =
+		hasLyrics && !activeLyrics && musicApi.isLiveMode && !currentTrack?.is_local;
 	const activePane =
 		fullscreenPane === "queue"
 			? "queue"
@@ -124,6 +135,17 @@ function FullscreenPlayerContent({ isMobile }) {
 				? "lyrics"
 				: "cover";
 	const isSidePaneOpen = activePane !== "cover";
+
+	const handleSelectLanguage = useCallback(
+		(lang) => {
+			if (!currentTrack) return;
+			setLangSelection({ trackId: currentTrack.id, lang });
+			if (musicApi.isLiveMode && !currentTrack.is_local) {
+				void loadTrackLyrics(currentTrack, lang);
+			}
+		},
+		[currentTrack, loadTrackLyrics],
+	);
 
 	if (!currentTrack) return null;
 
@@ -335,13 +357,13 @@ function FullscreenPlayerContent({ isMobile }) {
 					)}
 				</section>
 
-				{activePane === "lyrics" && activeLyrics && (
+				{activePane === "lyrics" && (activeLyrics || isLyricsLoading) && (
 					<FullscreenLyricsPane
-						lyricsItems={lyricsItems}
+						availableLanguages={availableLanguages}
+						activeLang={activeLang}
 						activeLyrics={activeLyrics}
-						onSelectLang={(lang) =>
-							setLangSelection({ trackId: currentTrack.id, lang })
-						}
+						isLoading={isLyricsLoading}
+						onSelectLang={handleSelectLanguage}
 						isFullscreenOpen={isFullscreenOpen}
 						onSeekToMs={seekToMs}
 					/>

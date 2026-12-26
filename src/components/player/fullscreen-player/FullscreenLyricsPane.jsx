@@ -26,8 +26,10 @@ function findActiveLineIndex(activeLyrics, currentTimeMs) {
 }
 
 function FullscreenLyricsPane({
-	lyricsItems,
+	availableLanguages = [],
+	activeLang = "",
 	activeLyrics,
+	isLoading = false,
 	onSelectLang,
 	isFullscreenOpen,
 	onSeekToMs,
@@ -69,24 +71,25 @@ function FullscreenLyricsPane({
 		manualScrollUntilRef.current = Date.now() + MANUAL_SCROLL_COOLDOWN_MS;
 	};
 
-	const adjustedMs = currentTimeMs + (activeLyrics.offset_ms || 0);
+	const adjustedMs = currentTimeMs + (activeLyrics?.offset_ms || 0);
+	const selectedLang = activeLyrics?.language || activeLang;
 
 	return (
 		<section className="fs-lyrics-pane" aria-label="Track lyrics">
-			{lyricsItems.length > 1 && (
+			{availableLanguages.length > 1 && (
 				<div className="fs-lyrics-langs" role="tablist" aria-label="Lyrics language">
-					{lyricsItems.map((item) => {
-						const isSelected = item.language === activeLyrics.language;
+					{availableLanguages.map((lang) => {
+						const isSelected = lang === selectedLang;
 						return (
 							<button
-								key={item.language}
+								key={lang}
 								type="button"
 								role="tab"
 								aria-selected={isSelected}
 								className={`fs-pill-btn ${isSelected ? "is-active" : ""}`}
-								onClick={() => onSelectLang(item.language)}
+								onClick={() => onSelectLang(lang)}
 							>
-								{item.language.toUpperCase()}
+								{lang.toUpperCase()}
 							</button>
 						);
 					})}
@@ -99,55 +102,61 @@ function FullscreenLyricsPane({
 				onWheel={handleManualScrollIntent}
 				onTouchStart={handleManualScrollIntent}
 			>
-				{activeLyrics.lines.map((line, idx) => {
-					const isActive = activeLyrics.synced && idx === activeLineIndex;
-					const isPassed = activeLyrics.synced && idx < activeLineIndex;
-					const handleSeekLine = () => {
-						if (!activeLyrics.synced) return;
-						manualScrollUntilRef.current = 0;
-						onSeekToMs(
-							Math.max(0, line.start_ms - (activeLyrics.offset_ms || 0)),
-						);
-					};
+				{!activeLyrics ? (
+					<p className="fs-lyrics-line is-static">
+						{isLoading ? "Loading lyrics…" : "Lyrics unavailable"}
+					</p>
+				) : (
+					activeLyrics.lines.map((line, idx) => {
+						const isActive = activeLyrics.synced && idx === activeLineIndex;
+						const isPassed = activeLyrics.synced && idx < activeLineIndex;
+						const handleSeekLine = () => {
+							if (!activeLyrics.synced) return;
+							manualScrollUntilRef.current = 0;
+							onSeekToMs(
+								Math.max(0, line.start_ms - (activeLyrics.offset_ms || 0)),
+							);
+						};
 
-					return (
-						<p
-							key={`${activeLyrics.language}-${idx}`}
-							ref={isActive ? activeLineRef : undefined}
-							className={`fs-lyrics-line ${!activeLyrics.synced ? "is-static" : ""} ${isActive ? "is-active" : ""} ${isPassed ? "is-passed" : ""}`}
-							role={activeLyrics.synced ? "button" : undefined}
-							tabIndex={activeLyrics.synced ? 0 : undefined}
-							onClick={activeLyrics.synced ? handleSeekLine : undefined}
-							onKeyDown={
-								activeLyrics.synced
-									? (e) => {
-											if (e.key === "Enter" || e.key === " ") {
-												e.preventDefault();
-												handleSeekLine();
+						return (
+							<p
+								key={`${activeLyrics.language}-${idx}`}
+								ref={isActive ? activeLineRef : undefined}
+								className={`fs-lyrics-line ${!activeLyrics.synced ? "is-static" : ""} ${isActive ? "is-active" : ""} ${isPassed ? "is-passed" : ""}`}
+								role={activeLyrics.synced ? "button" : undefined}
+								tabIndex={activeLyrics.synced ? 0 : undefined}
+								onClick={activeLyrics.synced ? handleSeekLine : undefined}
+								onKeyDown={
+									activeLyrics.synced
+										? (e) => {
+												if (e.key === "Enter" || e.key === " ") {
+													e.preventDefault();
+													handleSeekLine();
+												}
 											}
-										}
-									: undefined
-							}
-						>
-							{Array.isArray(line.words) && line.words.length > 0
-								? line.words.map((word, wIdx) => {
-										const wordActive =
-											isActive &&
-											adjustedMs >= word.start_ms &&
-											adjustedMs <= word.end_ms;
-										return (
-											<span
-												key={wIdx}
-												className={wordActive ? "is-word-active" : ""}
-											>
-												{word.text}{" "}
-											</span>
-										);
-									})
-								: line.text}
-						</p>
-					);
-				})}
+										: undefined
+								}
+							>
+								{Array.isArray(line.words) && line.words.length > 0
+									? line.words.map((word, wIdx) => {
+											const wordActive =
+												isActive &&
+												adjustedMs >= word.start_ms &&
+												adjustedMs <= word.end_ms;
+											return (
+												<span
+													key={wIdx}
+													className={wordActive ? "is-word-active" : ""}
+												>
+													{word.text}{" "}
+												</span>
+											);
+										})
+									: line.text}
+							</p>
+						);
+					})
+				)}
 			</div>
 		</section>
 	);

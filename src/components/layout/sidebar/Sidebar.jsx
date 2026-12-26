@@ -16,7 +16,7 @@ const MAIN_NAV_ITEMS = [
 ];
 
 function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
-	const { user, isAdmin, openAccountModal } = useAuth();
+	const { user, isLiveMode, isAdmin, openAccountModal } = useAuth();
 	const { likedIds, playlists, catalogTracks } = useLibraryState();
 
 	const likedCount = useMemo(() => {
@@ -126,8 +126,8 @@ function Sidebar({ isOpen = true, onToggle, onCreatePlaylist }) {
 				type="button"
 				className="sidebar-account"
 				tabIndex={interactiveTabIndex}
-				title="Change account name"
-				aria-label="Edit account name"
+				title={isLiveMode ? "Account & active session" : "Change account name"}
+				aria-label={isLiveMode ? "Account & active session" : "Edit account name"}
 				onClick={openAccountModal}
 			>
 				<div className="account-avatar" aria-hidden="true">

@@ -2,7 +2,9 @@
 // Главный экран плеера (`MainPage`): витрина релизов/плейлистов, Recently Played и треки
 // На мобильных (<= 768px) объединяет всё в единый скролл-поток.
 // ============================================================================
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../../../context/authContext.js";
 import { useHorizontalScroll } from "../../../hooks/useHorizontalScroll.js";
 import { useVerticalScroll } from "../../../hooks/useVerticalScroll.js";
 import { musicApi } from "../../../api/musicApi.js";
@@ -71,20 +73,51 @@ function RecentlyPlayedRail({ tracks }) {
 function MainPage() {
 	const playlistsRef = useHorizontalScroll();
 	const scrollRef = useVerticalScroll();
+	const { isAdmin } = useAuth();
+	const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-	const { playlists, catalogTracks, recentlyPlayedIds } = useLibraryState();
-	const { openTrackUploader } = usePlayerActions();
+	const {
+		playlists,
+		catalogTracks,
+		serverAlbums,
+		hasMoreAlbums,
+		historyItems,
+		isCatalogLoading,
+		catalogError,
+		recentlyPlayedIds,
+	} = useLibraryState();
+	const { openTrackUploader, loadMoreAlbums, refreshCatalog } = usePlayerActions();
 
 	const shelfItems = useMemo(
-		() => [...musicApi.getAlbums(), ...playlists],
-		[playlists],
+		() => [...musicApi.getAlbums(serverAlbums), ...playlists],
+		[serverAlbums, playlists],
 	);
 
 	const recentTracks = useMemo(() => {
+		if (musicApi.isLiveMode) {
+			const seen = new Set();
+			const list = [];
+			for (const entry of historyItems) {
+				const track = entry?.track;
+				if (!track?.id || seen.has(track.id)) continue;
+				seen.add(track.id);
+				list.push(track);
+			}
+			return list;
+		}
 		if (!recentlyPlayedIds.length) return [];
 		const byId = new Map(catalogTracks.map((t) => [t.id, t]));
 		return recentlyPlayedIds.map((id) => byId.get(id)).filter(Boolean);
-	}, [recentlyPlayedIds, catalogTracks]);
+	}, [historyItems, recentlyPlayedIds, catalogTracks]);
+
+	const handleLoadMore = async () => {
+		setIsLoadingMore(true);
+		try {
+			await loadMoreAlbums();
+		} finally {
+			setIsLoadingMore(false);
+		}
+	};
 
 	return (
 		<div className="main-page">
@@ -106,16 +139,52 @@ function MainPage() {
 					</button>
 				</header>
 
-				<div className="Playlists" ref={playlistsRef} aria-label="Albums and playlists">
-					{shelfItems.map((item) => (
-						<MediaCard key={`${item.type}-${item.id}`} item={item} />
-					))}
-				</div>
+				{catalogError && (
+					<div className="collection-empty-hint" role="alert">
+						Не удалось загрузить каталог с сервера.{" "}
+						<button type="button" className="btn-secondary-link" onClick={refreshCatalog}>
+							Повторить
+						</button>
+					</div>
+				)}
+
+				{shelfItems.length > 0 && (
+					<div className="Playlists" ref={playlistsRef} aria-label="Albums and playlists">
+						{shelfItems.map((item) => (
+							<MediaCard key={`${item.type}-${item.id}`} item={item} />
+						))}
+					</div>
+				)}
+
+				{musicApi.isLiveMode && hasMoreAlbums && (
+					<div className="main-load-more">
+						<button
+							type="button"
+							className="btn-secondary-link"
+							disabled={isLoadingMore}
+							onClick={handleLoadMore}
+						>
+							{isLoadingMore ? "Loading..." : "Load more releases"}
+						</button>
+					</div>
+				)}
 
 				<RecentlyPlayedRail tracks={recentTracks} />
 
 				<h2 className="section-title">Tracks</h2>
-				<TrackList tracks={catalogTracks} embedded ariaLabel="Library" />
+				{isCatalogLoading && catalogTracks.length === 0 ? (
+					<p className="collection-empty-hint">Loading catalog…</p>
+				) : catalogTracks.length === 0 ? (
+					<p className="collection-empty-hint">
+						{musicApi.isLiveMode
+							? isAdmin
+								? <>Опубликованных релизов пока нет. Создайте и опубликуйте альбом в <Link to="/admin/albums" className="btn-secondary-link">Admin Studio</Link>.</>
+								: "В каталоге пока нет опубликованных треков."
+							: "В каталоге пока нет треков."}
+					</p>
+				) : (
+					<TrackList tracks={catalogTracks} embedded ariaLabel="Library" />
+				)}
 			</div>
 		</div>
 	);

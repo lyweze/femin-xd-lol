@@ -2,10 +2,12 @@
 // Треклист альбома в студии (`AlbumTracklistCard`)
 // Включает форму добавления черновика трека, drag-and-drop сортировку и загрузку аудио.
 // ============================================================================
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { formatDuration } from "../../utils/format.js";
 import { API_ORIGIN, IS_MOCK_ADMIN_MODE } from "../../api/adminApi.js";
+import { PlayerActionsContext } from "../../context/playerContexts.js";
 import AudioUploader from "./AudioUploader.jsx";
+import ConfirmActionButton from "./ConfirmActionButton.jsx";
 
 function AlbumTracklistCard({
 	albumArtists,
@@ -23,6 +25,7 @@ function AlbumTracklistCard({
 	onOpenLyrics,
 	onError,
 }) {
+	const playerActions = useContext(PlayerActionsContext);
 	const [newTrackTitle, setNewTrackTitle] = useState("");
 	const [newTrackDisc, setNewTrackDisc] = useState(1);
 	const [newTrackExplicit, setNewTrackExplicit] = useState(false);
@@ -35,6 +38,7 @@ function AlbumTracklistCard({
 
 	const defaultArtistId = albumArtists?.[0]?.id || allArtists[0]?.id || "";
 	const effectiveTrackArtistId = selectedTrackArtistId || defaultArtistId;
+	const isDeleteBlocked = isPublished && tracks.length <= 1;
 
 	const handleToggleExplicit = async (track) => {
 		onError?.(null);
@@ -46,6 +50,11 @@ function AlbumTracklistCard({
 	};
 
 	const handleConfirmRemove = async (trackId) => {
+		if (isDeleteBlocked) {
+			onError?.("В опубликованном альбоме должен остаться хотя бы 1 трек. Сначала снимите альбом с публикации.");
+			setConfirmDeleteId(null);
+			return;
+		}
 		onError?.(null);
 		try {
 			await onRemoveTrack(trackId);
@@ -57,6 +66,10 @@ function AlbumTracklistCard({
 
 	const handleAddTrack = async (e) => {
 		e.preventDefault();
+		if (isPublished) {
+			onError?.("Снимите альбом с публикации (Unpublish), чтобы добавлять новые треки.");
+			return;
+		}
 		if (!effectiveTrackArtistId) {
 			onError?.("Сначала создайте хотя бы одного артиста.");
 			return;
@@ -91,8 +104,13 @@ function AlbumTracklistCard({
 		if (fromIdx === -1 || toIdx === -1) return;
 
 		const next = [...tracks];
+		const targetTrack = tracks[toIdx];
 		const [moved] = next.splice(fromIdx, 1);
-		next.splice(toIdx, 0, moved);
+		// При переносе трека на другой диск приводим его к disc_no целевой позиции
+		next.splice(toIdx, 0, {
+			...moved,
+			disc_no: targetTrack.disc_no,
+		});
 
 		onError?.(null);
 		try {
@@ -106,6 +124,11 @@ function AlbumTracklistCard({
 		<div className="admin-page">
 			<form className="admin-card admin-page" onSubmit={handleAddTrack}>
 				<h2 className="admin-card-title">Add Track (Draft)</h2>
+				{isPublished && (
+					<p className="admin-text-muted">
+						Снимите альбом с публикации (Unpublish), чтобы добавлять новые треки-черновики.
+					</p>
+				)}
 				<div className="admin-form-grid">
 					<div className="admin-field">
 						<label>Track Title *</label>
@@ -114,6 +137,7 @@ function AlbumTracklistCard({
 							value={newTrackTitle}
 							onChange={(e) => setNewTrackTitle(e.target.value)}
 							placeholder="New track title"
+							disabled={isPublished}
 							required
 						/>
 					</div>
@@ -123,6 +147,7 @@ function AlbumTracklistCard({
 							className="admin-select"
 							value={effectiveTrackArtistId}
 							onChange={(e) => setSelectedTrackArtistId(e.target.value)}
+							disabled={isPublished}
 						>
 							{allArtists.map((a) => (
 								<option key={a.id} value={a.id}>
@@ -139,6 +164,7 @@ function AlbumTracklistCard({
 							className="admin-input"
 							value={newTrackDisc}
 							onChange={(e) => setNewTrackDisc(e.target.value)}
+							disabled={isPublished}
 						/>
 					</div>
 				</div>
@@ -149,6 +175,7 @@ function AlbumTracklistCard({
 							type="checkbox"
 							checked={newTrackExplicit}
 							onChange={(e) => setNewTrackExplicit(e.target.checked)}
+							disabled={isPublished}
 						/>
 						<span>Explicit (E)</span>
 					</label>
@@ -156,7 +183,7 @@ function AlbumTracklistCard({
 					<button
 						type="submit"
 						className="admin-btn admin-btn-primary"
-						disabled={isAddingTrack}
+						disabled={isAddingTrack || isPublished}
 					>
 						{isAddingTrack ? "Adding..." : "+ Add Track"}
 					</button>
@@ -220,32 +247,18 @@ function AlbumTracklistCard({
 										Lyrics ({track.lyrics_languages?.length || 0})
 									</button>
 
-									{confirmDeleteId === track.id ? (
-										<>
-											<button
-												type="button"
-												className="admin-btn admin-btn-danger admin-btn-sm"
-												onClick={() => handleConfirmRemove(track.id)}
-											>
-												Confirm
-											</button>
-											<button
-												type="button"
-												className="admin-btn admin-btn-ghost admin-btn-sm"
-												onClick={() => setConfirmDeleteId(null)}
-											>
-												Cancel
-											</button>
-										</>
-									) : (
-										<button
-											type="button"
-											className="admin-btn admin-btn-danger admin-btn-sm"
-											onClick={() => setConfirmDeleteId(track.id)}
-										>
-											Delete
-										</button>
-									)}
+									<ConfirmActionButton
+										isConfirming={confirmDeleteId === track.id}
+										disabled={isDeleteBlocked}
+										title={
+											isDeleteBlocked
+												? "Нельзя удалить последний трек опубликованного альбома"
+												: undefined
+										}
+										onRequestConfirm={() => setConfirmDeleteId(track.id)}
+										onConfirm={() => handleConfirmRemove(track.id)}
+										onCancel={() => setConfirmDeleteId(null)}
+									/>
 								</div>
 							</div>
 
@@ -263,6 +276,7 @@ function AlbumTracklistCard({
 									controls
 									preload="none"
 									src={`${API_ORIGIN}/api/v1/tracks/${track.id}/stream`}
+									onPlay={() => playerActions?.pausePlayback?.()}
 								/>
 							)}
 						</div>

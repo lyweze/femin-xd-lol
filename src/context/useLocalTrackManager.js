@@ -18,6 +18,7 @@ import {
 } from "../services/lyricsStorage.js";
 
 export function useLocalTrackManager({
+	baseTracks = MOCK_TRACKS,
 	onLocalTracksSync,
 	onPlayCreated,
 	onTrackUpdated,
@@ -28,13 +29,15 @@ export function useLocalTrackManager({
 	const [trackEditorState, setTrackEditorState] = useState(null);
 
 	const onLocalTracksSyncRef = useRef(onLocalTracksSync);
+	const baseTracksRef = useRef(baseTracks);
 	useEffect(() => {
 		onLocalTracksSyncRef.current = onLocalTracksSync;
+		baseTracksRef.current = baseTracks;
 	});
 
 	const catalogTracks = useMemo(
-		() => (localTracks.length > 0 ? [...localTracks, ...MOCK_TRACKS] : MOCK_TRACKS),
-		[localTracks],
+		() => (localTracks.length > 0 ? [...localTracks, ...baseTracks] : baseTracks),
+		[localTracks, baseTracks],
 	);
 
 	useEffect(() => {
@@ -91,7 +94,7 @@ export function useLocalTrackManager({
 				onPlayCreated?.(created, [
 					created,
 					...getLocalTracksSnapshot().filter((t) => t.id !== created.id),
-					...MOCK_TRACKS,
+					...baseTracksRef.current,
 				]);
 			} else {
 				onNotice?.(`Added track: ${created.title}`);

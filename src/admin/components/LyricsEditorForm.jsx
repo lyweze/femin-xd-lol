@@ -29,7 +29,13 @@ function LyricsEditorForm({
 		const lastStart = Number(lines[lines.length - 1]?.start_ms || 0);
 		setLines((prev) => [
 			...prev,
-			{ start_ms: synced ? lastStart + 4000 : 0, end_ms: "", text: "" },
+			{
+				start_ms: synced ? lastStart + 4000 : 0,
+				end_ms: "",
+				text: "",
+				originalText: "",
+				words: null,
+			},
 		]);
 	};
 
@@ -54,6 +60,8 @@ function LyricsEditorForm({
 				start_ms: l.start_ms,
 				end_ms: "",
 				text: l.text,
+				originalText: l.text,
+				words: null,
 			})),
 		);
 		setLrcDraft("");
@@ -125,7 +133,18 @@ function LyricsEditorForm({
 				}
 			}
 
-			cleanLines.push({ start_ms: startMs, end_ms: endMs, text });
+			const linePayload = { start_ms: startMs, end_ms: endMs, text };
+			// Сохраняем пословные караоке-тайминги (`words`), если текст строки не менялся
+			if (
+				synced &&
+				Array.isArray(l.words) &&
+				l.words.length > 0 &&
+				text === String(l.originalText ?? "").trim()
+			) {
+				linePayload.words = l.words;
+			}
+
+			cleanLines.push(linePayload);
 		}
 
 		if (cleanLines.length === 0) {

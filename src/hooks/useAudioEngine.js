@@ -87,8 +87,10 @@ export function useAudioEngine({
 	initialTrackId = null,
 	initialPositionMs = 0,
 	onEnded,
+	onRepeatLoop,
 	onDurationDetected,
 	onPlayStateSync,
+	onAudioError,
 }) {
 	const trackId = currentTrack?.id ?? null;
 	const trackAudioUrl = currentTrack?.audio_url ?? null;
@@ -124,8 +126,10 @@ export function useAudioEngine({
 	const detachListenersRef = useRef(() => {});
 
 	const onEndedRef = useRef(onEnded);
+	const onRepeatLoopRef = useRef(onRepeatLoop);
 	const onDurationRef = useRef(onDurationDetected);
 	const onPlayStateSyncRef = useRef(onPlayStateSync);
+	const onAudioErrorRef = useRef(onAudioError);
 	const repeatOneRef = useRef(repeatOne);
 	const isPlayingRef = useRef(isPlaying);
 	const volumeRef = useRef(volume);
@@ -152,8 +156,10 @@ export function useAudioEngine({
 
 	useEffect(() => {
 		onEndedRef.current = onEnded;
+		onRepeatLoopRef.current = onRepeatLoop;
 		onDurationRef.current = onDurationDetected;
 		onPlayStateSyncRef.current = onPlayStateSync;
+		onAudioErrorRef.current = onAudioError;
 		repeatOneRef.current = repeatOne;
 		isPlayingRef.current = isPlaying;
 		volumeRef.current = volume;
@@ -238,7 +244,10 @@ export function useAudioEngine({
 				.catch((err) => {
 					if (audioRef.current !== audio) return;
 					if (err?.name === "NotSupportedError") {
-						setFailedSourceKey(targetSourceKey ?? audioSourceKeyRef.current);
+						const failedKey = targetSourceKey ?? audioSourceKeyRef.current;
+						setFailedSourceKey(failedKey);
+						onPlayStateSyncRef.current?.(false);
+						onAudioErrorRef.current?.(trackIdRef.current, failedKey);
 					} else if (err?.name === "NotAllowedError") {
 						onPlayStateSyncRef.current?.(false);
 					}
@@ -375,6 +384,7 @@ export function useAudioEngine({
 				setPlaybackTime({ trackId: activeId, ms: targetMs });
 			}
 
+			setFailedSourceKey((prev) => (prev === activeKey ? null : prev));
 			setDetectedDuration({ sourceKey: activeKey, ms: detectedMs });
 			onDurationRef.current?.(activeId, detectedMs);
 			lastOsPosSyncRef.current = performance.now();
@@ -389,6 +399,7 @@ export function useAudioEngine({
 			const audio = event.currentTarget;
 			if (audioRef.current !== audio || !hasSourceRef.current) return;
 			if (repeatOneRef.current) {
+				onRepeatLoopRef.current?.();
 				audio.currentTime = 0;
 				setPlaybackTime({ trackId: trackIdRef.current, ms: 0 });
 				safePlay(audioSourceKeyRef.current, { fadeMs: 0 });
@@ -400,7 +411,12 @@ export function useAudioEngine({
 		const handleError = (event) => {
 			const audio = event.currentTarget;
 			if (audioRef.current !== audio || !hasSourceRef.current) return;
-			setFailedSourceKey(audioSourceKeyRef.current);
+			const failedKey = audioSourceKeyRef.current;
+			setFailedSourceKey(failedKey);
+			if (isPlayingRef.current) {
+				onPlayStateSyncRef.current?.(false);
+			}
+			onAudioErrorRef.current?.(trackIdRef.current, failedKey);
 		};
 
 		const handleNativePause = (event) => {
@@ -624,9 +640,11 @@ export function useAudioEngine({
 		}
 	}, [isPlaying, useRealAudio, applyAudioVolume, getTargetVolume, safePlay, stopOutgoingDeck]);
 
-	// 6. Симуляция прогресса (только для не-локальных мок-треков без рабочего audio_url)
+	// 6. Симуляция прогресса (только для демо-треков без audio_url; при ошибке реального потока не имитируем воспроизведение)
 	useEffect(() => {
-		if (useRealAudio || isAudioLoading || isLocalTrack || !isPlaying || !trackId) return;
+		if (trackAudioUrl || useRealAudio || isAudioLoading || isLocalTrack || !isPlaying || !trackId) {
+			return;
+		}
 
 		const total = trackDurationFallback || 180000;
 		const activeId = trackId;
@@ -655,7 +673,7 @@ export function useAudioEngine({
 		}, 500);
 
 		return () => clearInterval(timerId);
-	}, [useRealAudio, isAudioLoading, isLocalTrack, isPlaying, trackId, trackDurationFallback]);
+	}, [trackAudioUrl, useRealAudio, isAudioLoading, isLocalTrack, isPlaying, trackId, trackDurationFallback]);
 
 	/** Перемотка на указанную позицию в миллисекундах */
 	const seekToMs = useCallback((targetMs) => {
@@ -689,6 +707,7 @@ export function useAudioEngine({
 	/** Перезапуск текущего трека с 00:00 */
 	const restart = useCallback(
 		(autoPlay = true) => {
+			setFailedSourceKey(null);
 			pendingSeekMsRef.current = null;
 			crossfadeTriggeredKeyRef.current = null;
 			stopOutgoingDeck();

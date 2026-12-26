@@ -6,6 +6,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { formatArtistNames, formatDuration } from "../../utils/format.js";
 import AudioUploader from "../components/AudioUploader.jsx";
+import ConfirmActionButton from "../components/ConfirmActionButton.jsx";
+import LoadMoreToolbar from "../components/LoadMoreToolbar.jsx";
 import LyricsDrawer from "../components/LyricsDrawer.jsx";
 import { useActionError } from "../hooks/useActionError.js";
 import { useTracks } from "../hooks/useTracks.js";
@@ -136,32 +138,12 @@ function TracksQueuePage() {
 										>
 											Lyrics ({track.lyrics_languages?.length || 0})
 										</button>
-										{confirmDeleteId === track.id ? (
-											<>
-												<button
-													type="button"
-													className="admin-btn admin-btn-danger admin-btn-sm"
-													onClick={() => handleConfirmDelete(track.id)}
-												>
-													Confirm
-												</button>
-												<button
-													type="button"
-													className="admin-btn admin-btn-ghost admin-btn-sm"
-													onClick={() => setConfirmDeleteId(null)}
-												>
-													Cancel
-												</button>
-											</>
-										) : (
-											<button
-												type="button"
-												className="admin-btn admin-btn-danger admin-btn-sm"
-												onClick={() => setConfirmDeleteId(track.id)}
-											>
-												Delete
-											</button>
-										)}
+										<ConfirmActionButton
+											isConfirming={confirmDeleteId === track.id}
+											onRequestConfirm={() => setConfirmDeleteId(track.id)}
+											onConfirm={() => handleConfirmDelete(track.id)}
+											onCancel={() => setConfirmDeleteId(null)}
+										/>
 									</div>
 								</td>
 							</tr>
@@ -178,18 +160,11 @@ function TracksQueuePage() {
 				</table>
 			</div>
 
-			{hasMore && (
-				<div className="admin-toolbar">
-					<button
-						type="button"
-						className="admin-btn admin-btn-ghost"
-						disabled={isLoading}
-						onClick={loadMore}
-					>
-						Load More
-					</button>
-				</div>
-			)}
+			<LoadMoreToolbar
+				hasMore={hasMore}
+				isLoading={isLoading}
+				onLoadMore={loadMore}
+			/>
 
 			<LyricsDrawer
 				track={lyricsTrack}
