@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ["api:8001"]
+  - job_name: worker
+    static_configs:
+      - targets: ["worker:8002"]
+  - job_name: business
+    metrics_path: /metrics/business
+    scrape_interval: 1m
+    static_configs:
+      - targets: ["api:8001"]
+  - job_name: valkey
+    static_configs:
+      - targets: ["valkey-exporter:9121"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

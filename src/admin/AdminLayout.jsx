@@ -12,6 +12,11 @@ import TracksQueuePage from "./pages/TracksQueuePage.jsx";
 import UsersPage from "./pages/UsersPage.jsx";
 import "./styles/admin.css";
 
+const grafanaUrl = import.meta.env.VITE_GRAFANA_URL ||
+	(["localhost", "127.0.0.1"].includes(window.location.hostname)
+		? "http://127.0.0.1:3000/d/femin-overview"
+		: null);
+
 const ADMIN_NAV = [
 	{ to: "/admin/albums", label: "Albums" },
 	{ to: "/admin/artists", label: "Artists" },
@@ -41,6 +46,18 @@ function AdminLayout() {
 							<span>{item.label}</span>
 						</NavLink>
 					))}
+					{grafanaUrl && (
+						<a
+							className="admin-nav-link"
+							href={grafanaUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							aria-label="Grafana (opens in a new tab)"
+						>
+							<span>Grafana</span>
+							<span aria-hidden="true">↗</span>
+						</a>
+					)}
 				</nav>
 
 				<div className="admin-sidebar-footer">

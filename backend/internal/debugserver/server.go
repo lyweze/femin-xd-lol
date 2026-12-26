@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const readyTimeout = 3 * time.Second
@@ -13,6 +15,8 @@ const readyTimeout = 3 * time.Second
 type HealthChecker func(ctx context.Context) error
 
 type NewArgs struct {
+	Pools        map[string]*pgxpool.Pool
+	BusinessPool *pgxpool.Pool
 	Port         int
 	HealthChecks map[string]HealthChecker
 }
@@ -23,6 +27,10 @@ type Server struct {
 
 func New(args *NewArgs) *Server {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics(args))
+	if args.BusinessPool != nil {
+		mux.Handle("GET /metrics/business", business(args.BusinessPool))
+	}
 
 	mux.HandleFunc("GET /alive", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

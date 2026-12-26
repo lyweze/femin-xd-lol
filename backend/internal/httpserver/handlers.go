@@ -6,6 +6,7 @@ import (
 
 	"github.com/lyweze/femin-xd-lol/backend/gen/serveradminhttp"
 	"github.com/lyweze/femin-xd-lol/backend/gen/serverhttp"
+	"github.com/lyweze/femin-xd-lol/backend/internal/monitoring"
 	auth_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/auth/http_handlers"
 	"github.com/lyweze/femin-xd-lol/backend/internal/packages/auth/middleware"
 	catalog_admin_handlers "github.com/lyweze/femin-xd-lol/backend/internal/packages/catalog/admin_handlers"
@@ -115,7 +116,7 @@ func (h *handlersFacade) routes() http.Handler {
 		},
 	)
 
-	return middleware.ClientIP(h.clientIPHeader)(mux)
+	return middleware.ClientIP(h.clientIPHeader)(monitoring.HTTP(mux))
 }
 
 func limitBody(next http.Handler) http.Handler {

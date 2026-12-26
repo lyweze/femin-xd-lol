@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lyweze/femin-xd-lol/backend/internal/db"
 	"github.com/lyweze/femin-xd-lol/backend/internal/di"
 	"github.com/lyweze/femin-xd-lol/backend/internal/valkey"
@@ -22,7 +23,9 @@ func Provide(i *do.Injector) {
 		valkeyClient := valkey.InvokeValkeyClient(i)
 
 		return New(&NewArgs{
-			Port: cfg.DebugServerListenPort,
+			Port:         cfg.DebugServerListenPort,
+			Pools:        map[string]*pgxpool.Pool{"master": pool, "replica": db.InvokeReplica(i)},
+			BusinessPool: db.InvokeReplica(i),
 			HealthChecks: map[string]HealthChecker{
 				"postgres": func(ctx context.Context) error {
 					if err := pool.Ping(ctx); err != nil {

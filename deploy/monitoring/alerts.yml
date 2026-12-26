@@ -1,0 +1,48 @@
+groups:
+  - name: femin
+    rules:
+      - alert: ScrapeFailed
+        expr: up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Нет метрик {{ $labels.job }}'
+      - alert: DependencyDown
+        expr: femin_dependency_up == 0 or redis_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Сбой зависимости {{ $labels.dependency }} у {{ $labels.job }}'
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(femin_http_requests_total{code=~"5.."}[5m])) / sum(rate(femin_http_requests_total[5m])) > 0.05
+          and sum(increase(femin_http_requests_total[5m])) >= 20
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: Более 5% ответов API с кодом 5xx
+      - alert: SlowAPI
+        expr: |
+          histogram_quantile(0.95,sum by (le) (rate(femin_http_duration_seconds_bucket{route!~".*/(stream|audio|cover|avatar)"}[5m]))) > 1
+          and sum(increase(femin_http_duration_seconds_count{route!~".*/(stream|audio|cover|avatar)"}[5m])) >= 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: p95 API выше секунды
+      - alert: PoolSaturated
+        expr: femin_pool_acquired / femin_pool_max > 0.9
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Занято более 90% пула {{ $labels.job }} / {{ $labels.pool }}'
+      - alert: AudioBacklog
+        expr: femin_queue_wait_seconds > 300 or femin_oldest_running_seconds > 960
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Задержка в очереди аудио
+      - alert: AudioErrors
+        expr: increase(femin_audio_job_seconds_count{result="error"}[10m]) > 0 or increase(femin_audio_claim_errors_total[5m]) > 2
+        labels: {severity: warning}
+        annotations:
+          summary: Ошибки обработки аудио или получения задач

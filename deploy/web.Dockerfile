@@ -3,6 +3,7 @@ WORKDIR /web
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_GRAFANA_URL
 RUN VITE_BASE=/ VITE_USE_MOCK_ADMIN=false npm run build
 
 FROM nginx:alpine

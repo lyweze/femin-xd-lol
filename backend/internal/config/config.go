@@ -61,6 +61,7 @@ type Config struct {
 	ServiceName     string        `envconfig:"SERVICE_NAME" default:"femin"`
 	ShutdownTimeout time.Duration `envconfig:"SHUTDOWN_TIMEOUT" default:"30s"`
 
+	WorkerDebugPort       int `envconfig:"WORKER_DEBUG_PORT" default:"8002"`
 	DebugServerListenPort int `envconfig:"DEBUG_SERVER_LISTEN_PORT" default:"8001"`
 
 	HTTPServer HTTPServerConfig `envconfig:"HTTP_SERVER"`

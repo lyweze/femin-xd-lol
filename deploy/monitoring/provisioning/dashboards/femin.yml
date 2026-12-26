@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Femin
+    folder: Femin
+    type: file
+    options:
+      path: /var/lib/femin
